@@ -46,7 +46,7 @@
         </LinearLayout>
     </RelativeLayout>
 
-    <ScrollView
+    <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:fillViewport="true">
@@ -100,7 +100,40 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Health Record Weekly Progress"
+                android:text="Today's Attendance Progress"
+                android:textColor="#714320"
+                android:textStyle="bold"
+                android:textSize="14sp"
+                android:layout_marginBottom="8dp"/>
+
+            <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="20dp"
+            android:layout_marginBottom="10dp">
+
+            <ProgressBar
+                android:id="@+id/pbClassProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:progress="50"
+                android:progressDrawable="@drawable/custom_progress_bar" />
+
+                <TextView
+                    android:id="@+id/tvProgressText"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_centerInParent="true"
+                    android:text="50%"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+        </RelativeLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Weekly Health Check's Progress"
                 android:textColor="#714320"
                 android:textStyle="bold"
                 android:textSize="14sp"
@@ -108,11 +141,11 @@
 
             <RelativeLayout
                 android:layout_width="match_parent"
-                android:layout_height="28dp"
+                android:layout_height="20dp"
                 android:layout_marginBottom="24dp">
 
                 <ProgressBar
-                    android:id="@+id/pbClassProgress"
+                    android:id="@+id/healthProgress"
                     style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
@@ -120,7 +153,7 @@
                     android:progressDrawable="@drawable/custom_progress_bar" />
 
                 <TextView
-                    android:id="@+id/tvProgressText"
+                    android:id="@+id/healthProgressText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_centerInParent="true"
@@ -137,5 +170,5 @@
                 android:nestedScrollingEnabled="false" />
 
         </LinearLayout>
-    </ScrollView>
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>
