@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="180dp"
+    android:background="#FFF8F1"
+    android:gravity="bottom"
+    android:orientation="vertical"
+    android:padding="24dp"
+    android:elevation="4dp">
+
+    <ImageView
+        android:layout_width="70dp"
+        android:layout_height="70dp"
+        android:src="@drawable/logo"
+        android:layout_marginBottom="12dp"/>
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Care"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="#714320"/>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Buddy"
+            android:textSize="24sp"
+            android:textStyle="bold"
+            android:textColor="#d1544e"/>
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Teacher Menu"
+        android:textColor="#714320"
+        android:textSize="14sp"
+        android:alpha="0.8"/>
+</LinearLayout>
