@@ -18,7 +18,9 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.FileProvider;
-
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import com.bumptech.glide.Glide;
 
 import org.json.JSONArray;
@@ -66,11 +68,27 @@ public class HealthCheckActivity extends AppCompatActivity {
     private String studentId;
     private OkHttpClient client;
     private SharedPreferences prefs;
+    private String className;
+    private TextView tvHCClassName, tvHCDaysPresent, tvParentInfoToggle, tvTodayStatus;
+    private android.widget.LinearLayout layoutParentDetails;
+    private androidx.cardview.widget.CardView cvStatusPill;
 
     // --- CAMERA VARIABLES ---
     private String currentPhotoPath;
     private Uri photoURI;
     private String currentScanType = "";
+
+    private Button btnViewAnalytics;
+    private ImageView ivScalpStatus, ivSkinStatus, ivFluStatus;
+    private TextView tvScalpNotCompleted, tvScalpDate, tvScalpResult;
+    private TextView tvSkinNotCompleted, tvSkinDate, tvSkinResult;
+    private TextView tvFluNotCompleted, tvFluDate, tvFluResult;
+    private android.widget.LinearLayout layoutScalpCompleted, layoutSkinCompleted, layoutFluCompleted;
+
+    private TextView tvP1Name, tvP1Phone, tvP1Email;
+    private TextView tvP2Name, tvP2Phone, tvP2Email;
+    private ImageView ivCopyP1Phone, ivCopyP1Email, ivCopyP2Phone, ivCopyP2Email;
+    private android.widget.LinearLayout layoutParent2;
 
     private static final String SUPABASE_URL = "***REMOVED***";
     private static final String SUPABASE_ANON_KEY = "***REMOVED***";
@@ -128,21 +146,30 @@ public class HealthCheckActivity extends AppCompatActivity {
             }
     );
 
-    // --- HIGH-RES SUPABASE UPLOAD LOGIC ---
-    private void uploadImageToSupabase(String filePath) {
-        File file = new File(filePath);
-        if (!file.exists()) {
-            Toast.makeText(this, "File not found on device!", Toast.LENGTH_SHORT).show();
-            return;
+    // --- HELPER: RESIZE IMAGES TO PREVENT NETWORK TIMEOUTS ---
+    private Bitmap getResizedBitmap(Bitmap image, int maxSize) {
+        int width = image.getWidth();
+        int height = image.getHeight();
+        float bitmapRatio = (float) width / (float) height;
+        if (bitmapRatio > 1) {
+            width = maxSize;
+            height = (int) (width / bitmapRatio);
+        } else {
+            height = maxSize;
+            width = (int) (height * bitmapRatio);
         }
+        return Bitmap.createScaledBitmap(image, width, height, true);
+    }
 
-        // We use the raw file directly. Zero Android compression = Maximum AI detail.
+    // --- HIGH-RES SUPABASE UPLOAD & DATABASE INSERT LOGIC ---
+    private void uploadImageAndSaveRecord(String filePath, String scanType, String finalDiagnosis, int confidenceScore) {
+        File file = new File(filePath);
+        if (!file.exists()) return;
+
         RequestBody requestBody = RequestBody.create(file, okhttp3.MediaType.parse("image/jpeg"));
-
         String accessToken = prefs.getString("access_token", "");
         String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
 
-        // The exact bucket name we just created + the unique timestamped filename
         String fileName = file.getName();
         String url = SUPABASE_URL + "/storage/v1/object/health_scans/" + fileName;
 
@@ -157,283 +184,443 @@ public class HealthCheckActivity extends AppCompatActivity {
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                Log.e("CAREBUDDY_UPLOAD", "Network Error during upload", e);
-                runOnUiThread(() -> Toast.makeText(HealthCheckActivity.this, "Upload failed. Check your WiFi.", Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> Toast.makeText(HealthCheckActivity.this, "Upload failed.", Toast.LENGTH_SHORT).show());
             }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
                 if (response.isSuccessful()) {
-                    Log.d("CAREBUDDY_UPLOAD", "Upload Success: " + response.body().string());
-
-                    // Generate the public URL so you can save it to your database or send it to your AI
                     String publicImageUrl = SUPABASE_URL + "/storage/v1/object/public/health_scans/" + fileName;
-                    Log.d("CAREBUDDY_UPLOAD", "Public URL: " + publicImageUrl);
-
-                    runOnUiThread(() -> {
-                        Toast.makeText(HealthCheckActivity.this, "Upload Complete! ✅", Toast.LENGTH_LONG).show();
-                        // Optional UX polish: You could swap a small UI icon here to show the scan is done
-                    });
+                    insertHealthRecordIntoDatabase(scanType, finalDiagnosis, confidenceScore, publicImageUrl, validAuthToken);
                 } else {
-                    String err = response.body().string();
-                    Log.e("CAREBUDDY_UPLOAD", "Supabase Error: " + err);
-                    runOnUiThread(() -> Toast.makeText(HealthCheckActivity.this, "Storage Error. Check Logcat.", Toast.LENGTH_LONG).show());
+                    runOnUiThread(() -> Toast.makeText(HealthCheckActivity.this, "Storage Error.", Toast.LENGTH_LONG).show());
                 }
             }
         });
     }
 
-    // --- PRIVACY BY DESIGN: Censor eyes before it ever leaves the phone ---
+    private void insertHealthRecordIntoDatabase(String scanType, String finalDiagnosis, int confidenceScore, String imageUrl, String validAuthToken) {
+        try {
+            JSONObject record = new JSONObject();
+            record.put("student_id", studentId);
+            record.put("type", scanType);
+            record.put("result", finalDiagnosis);
+            record.put("confidence", confidenceScore); // Now properly saves as an integer in Supabase!
+            record.put("image_url", imageUrl);
+
+            RequestBody body = RequestBody.create(record.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            String insertUrl = SUPABASE_URL + "/rest/v1/health_records";
+
+            Request request = new Request.Builder()
+                    .url(insertUrl)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + validAuthToken)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Prefer", "return=minimal")
+                    .post(body)
+                    .build();
+
+            client.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onFailure(Call call, IOException e) {}
+
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    if (response.isSuccessful()) {
+                        runOnUiThread(() -> {
+                            Toast.makeText(HealthCheckActivity.this, "Health Check Saved! ✅", Toast.LENGTH_LONG).show();
+                            fetchWeeklyHealthChecks();
+                        });
+                    } else {
+                        Log.e("CAREBUDDY_DB", "Insert Error: " + response.body().string());
+                    }
+                }
+            });
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
     // --- PRIVACY BY DESIGN: Censor eyes before it ever leaves the phone ---
     private void censorEyesAndUpload(String filePath) {
-        Toast.makeText(this, "Securing privacy... Censoring eyes.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Analyzing image...", Toast.LENGTH_SHORT).show();
 
         try {
-            // 1. Load the image into ML Kit
             File imgFile = new File(filePath);
             Bitmap originalBitmap = BitmapFactory.decodeFile(imgFile.getAbsolutePath());
             InputImage image = InputImage.fromBitmap(originalBitmap, 0);
 
-            // 2. Setup the offline Face Detector
             FaceDetectorOptions options = new FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                     .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                     .build();
             FaceDetector detector = FaceDetection.getClient(options);
 
-            // 3. Scan the image for faces
             detector.process(image)
                     .addOnSuccessListener(faces -> {
-                        // Create a mutable canvas so we can paint the black boxes
                         Bitmap mutableBitmap = originalBitmap.copy(Bitmap.Config.ARGB_8888, true);
                         Canvas canvas = new Canvas(mutableBitmap);
                         Paint paint = new Paint();
                         paint.setColor(Color.BLACK);
                         paint.setStyle(Paint.Style.FILL);
 
-                        // 4. Draw a black rectangle over the eyes of every face found
                         for (Face face : faces) {
                             FaceLandmark leftEye = face.getLandmark(FaceLandmark.LEFT_EYE);
                             FaceLandmark rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE);
-
                             if (leftEye != null && rightEye != null) {
-                                // Calculate a box that covers both eyes with some padding
                                 float left = leftEye.getPosition().x - 60;
                                 float top = leftEye.getPosition().y - 60;
                                 float right = rightEye.getPosition().x + 60;
                                 float bottom = rightEye.getPosition().y + 60;
-
                                 canvas.drawRect(left, top, right, bottom, paint);
                             }
                         }
 
-                        // 5. Overwrite the raw image file with the censored version (For the Cloud)
                         try (FileOutputStream out = new FileOutputStream(imgFile)) {
                             mutableBitmap.compress(Bitmap.CompressFormat.JPEG, 100, out);
-                            Log.d("CAREBUDDY_PRIVACY", "Eyes censored successfully.");
                         } catch (IOException e) {
                             Log.e("CAREBUDDY_PRIVACY", "Failed to save censored image", e);
                         }
 
-                        // 6. UPLOAD TO SUPABASE DATABASE
-                        uploadImageToSupabase(filePath);
-
-                        // 7. ROUTE TO THE CORRECT AI OR PLACEHOLDER
+                        // THE FIX: Pass the newly censored mutableBitmap to the AI!
                         if (currentScanType != null && currentScanType.equals("SKIN")) {
-                            runAIDetection(originalBitmap, filePath);
+                            runAIDetection(mutableBitmap, filePath);
                         } else if (currentScanType != null && currentScanType.equals("SCALP")) {
-                            // Lice AI is pending, so we just show a success message for now!
-                            runOnUiThread(() -> {
-                                android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(HealthCheckActivity.this);
-                                builder.setTitle("CareBuddy Privacy Scan");
-                                builder.setMessage("Scalp image secured, censored, and uploaded to database successfully.");
-                                builder.setPositiveButton("OK", null);
-                                builder.show();
-                            });
+                            runLiceDetection(mutableBitmap, filePath);
                         }
                     })
                     .addOnFailureListener(e -> {
-                        Log.e("CAREBUDDY_PRIVACY", "Face detection failed or no face found", e);
-
-                        // Even if no face is found (e.g. scanning an arm or the back of a head),
-                        // we MUST still upload the picture to the database!
-                        uploadImageToSupabase(filePath);
-
-                        // Route based on scan type
-                        // 7. ROUTE TO THE CORRECT AI OR PLACEHOLDER
+                        // Even if no face is found (e.g. scanning a foot), route to the AI!
                         if (currentScanType != null && currentScanType.equals("SKIN")) {
                             runAIDetection(originalBitmap, filePath);
                         } else if (currentScanType != null && currentScanType.equals("SCALP")) {
-                            runLiceDetection(originalBitmap, filePath); // <-- Boom. Routed perfectly!
+                            runLiceDetection(originalBitmap, filePath);
                         }
                     });
-
         } catch (Exception e) {
-            Log.e("CAREBUDDY_PRIVACY", "Error loading image", e);
-            uploadImageToSupabase(filePath); // Fallback to raw upload if parsing completely fails
+            Toast.makeText(this, "Image processing failed.", Toast.LENGTH_SHORT).show();
         }
     }
-    // --- TENSORFLOW LITE AI INFERENCE ---
-    private void runAIDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
-        // 1. Convert the image to a text format the internet can read (Base64)
-        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-        censoredBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 100, baos);
-        byte[] imageBytes = baos.toByteArray();
-        String base64Image = android.util.Base64.encodeToString(imageBytes, android.util.Base64.DEFAULT);
 
-        // 2. Run the network request in the background so the app doesn't freeze
+    // --- TENSORFLOW LITE AI INFERENCE (SKIN) ---
+    private void runAIDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
+        // THE FIX: Resize to 800px to prevent 20MB Base64 network crashes!
+        Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
+        String base64Image = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.DEFAULT);
+
         new Thread(() -> {
             try {
-                okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
-
-                // 🚨 IMPORTANT: Paste your exact Roboflow API URL right here!
-                String url = "https://classify.roboflow.com/hfmd-scanner/1?api_key=Aqq6tfzaFLA5C6I4br2d";
-
-                okhttp3.RequestBody body = okhttp3.RequestBody.create(
-                        base64Image,
-                        okhttp3.MediaType.parse("application/x-www-form-urlencoded")
-                );
-
-                okhttp3.Request request = new okhttp3.Request.Builder()
-                        .url(url)
-                        .post(body)
+                // THE FIX: Extended timeout settings for the AI Client
+                okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                         .build();
 
-                // 3. Send it to the cloud and wait for the answer
-                okhttp3.Response response = client.newCall(request).execute();
+                String url = "https://classify.roboflow.com/hfmd-scanner/5?api_key=Aqq6tfzaFLA5C6I4br2d";
+                okhttp3.RequestBody body = okhttp3.RequestBody.create(base64Image, okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
+                okhttp3.Request request = new okhttp3.Request.Builder().url(url).post(body).build();
+                okhttp3.Response response = aiClient.newCall(request).execute();
+
                 String responseData = response.body().string();
-
-                // 4. Read the AI's diagnosis
                 org.json.JSONObject json = new org.json.JSONObject(responseData);
-                String predictedClass = json.getString("top"); // e.g., "HFMD"
-                double confidence = json.getDouble("confidence"); // e.g., 0.85
-                int percentage = (int) (confidence * 100);
 
-                // 5. Show the final result on the screen!
+                String topClass = "Unknown";
+                int topPercentage = 0;
+
+                if (json.has("predictions") && json.getJSONArray("predictions").length() > 0) {
+                    org.json.JSONArray predictions = json.getJSONArray("predictions");
+                    for (int i = 0; i < predictions.length(); i++) {
+                        org.json.JSONObject pred = predictions.getJSONObject(i);
+                        int conf = (int) (pred.getDouble("confidence") * 100);
+                        if (conf > topPercentage) {
+                            topPercentage = conf;
+                            topClass = pred.getString("class");
+                        }
+                    }
+                } else if (json.has("top")) {
+                    topClass = json.getString("top");
+                    topPercentage = (int) (json.getDouble("confidence") * 100);
+                }
+
+                final String finalClass = topClass;
+                final int finalPct = topPercentage;
+
                 runOnUiThread(() -> {
-                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
-                    builder.setTitle("CareBuddy AI Scan");
-                    builder.setMessage("Diagnosis: " + predictedClass + "\nConfidence: " + percentage + "%");
-                    builder.setPositiveButton("OK", null);
-                    builder.show();
+                    if (finalPct >= 65) {
+                        showHITLDialog("SKIN", finalClass, "Confidence: " + finalPct + "%", finalPct, filePath);
+                    } else {
+                        showHITLDialog("SKIN", "Ambiguous Skin Issue", "AI Confidence Low (" + finalPct + "%). Manual verification needed.", finalPct, filePath);
+                    }
                 });
 
             } catch (Exception e) {
-                e.printStackTrace();
-                runOnUiThread(() -> {
-                    android.widget.Toast.makeText(this, "AI Cloud Scan Failed. Check internet.", android.widget.Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(() -> Toast.makeText(this, "Skin AI Scan Failed. Check internet.", Toast.LENGTH_LONG).show());
             }
         }).start();
     }
 
     // --- TENSORFLOW LITE AI INFERENCE (SCALP / LICE) ---
     private void runLiceDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
-        // 1. Convert the image to Base64
+        // THE FIX: Resize to 800px to prevent 20MB Base64 network crashes!
+        Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-        censoredBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 100, baos);
-        byte[] imageBytes = baos.toByteArray();
-        String base64Image = android.util.Base64.encodeToString(imageBytes, android.util.Base64.DEFAULT);
+        resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
+        String base64Image = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.DEFAULT);
 
-        // 2. Run the network request in the background
         new Thread(() -> {
             try {
-                okhttp3.OkHttpClient client = new okhttp3.OkHttpClient();
-
-                // 🚨 PENDING: Paste your LICE Roboflow API URL here later!
-                String url = "https://classify.roboflow.com/YOUR-LICE-PROJECT/1?api_key=YOUR_API_KEY";
-
-                okhttp3.RequestBody body = okhttp3.RequestBody.create(
-                        base64Image,
-                        okhttp3.MediaType.parse("application/x-www-form-urlencoded")
-                );
-
-                okhttp3.Request request = new okhttp3.Request.Builder()
-                        .url(url)
-                        .post(body)
+                // THE FIX: Extended timeout settings
+                okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                         .build();
 
-                /* ==========================================================
-                   UNCOMMENT THIS BLOCK ONCE YOUR LICE MODEL IS TRAINED
-                   ==========================================================
-                okhttp3.Response response = client.newCall(request).execute();
+                String url = "https://classify.roboflow.com/head-lice-ai/2?api_key=QnYknv8RcvW0ZVKIiboi";
+                okhttp3.RequestBody body = okhttp3.RequestBody.create(base64Image, okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
+                okhttp3.Request request = new okhttp3.Request.Builder().url(url).post(body).build();
+                okhttp3.Response response = aiClient.newCall(request).execute();
+
                 String responseData = response.body().string();
-
                 org.json.JSONObject json = new org.json.JSONObject(responseData);
-                String predictedClass = json.getString("top");
-                double confidence = json.getDouble("confidence");
-                int percentage = (int) (confidence * 100);
-                ========================================================== */
 
-                // For tonight, we just simulate the UI popup
-                String predictedClass = "Pending Lice Model Integration";
+                String topClass = "Unknown";
+                int topPercentage = 0;
 
-                // 3. Show the final result on the screen!
-                runOnUiThread(() -> {
-                    android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
-                    builder.setTitle("CareBuddy Scalp Scan");
-                    builder.setMessage("Database Upload: SUCCESS\nDiagnosis: " + predictedClass);
-                    builder.setPositiveButton("OK", null);
-                    builder.show();
-                });
+                if (json.has("predictions") && json.getJSONArray("predictions").length() > 0) {
+                    org.json.JSONArray predictions = json.getJSONArray("predictions");
+                    for (int i = 0; i < predictions.length(); i++) {
+                        org.json.JSONObject pred = predictions.getJSONObject(i);
+                        int conf = (int) (pred.getDouble("confidence") * 100);
+                        if (conf > topPercentage) {
+                            topPercentage = conf;
+                            topClass = pred.getString("class");
+                        }
+                    }
+                } else if (json.has("top")) {
+                    topClass = json.getString("top");
+                    topPercentage = (int) (json.getDouble("confidence") * 100);
+                }
+
+                String displayResult;
+                String confidenceText;
+
+                if (topClass.equalsIgnoreCase("Healthy Scalp") && topPercentage >= 65) {
+                    displayResult = "Clear";
+                    confidenceText = "Confidence: " + topPercentage + "%";
+                } else if (topPercentage >= 65) {
+                    displayResult = "Anomaly: " + topClass;
+                    confidenceText = "Confidence: " + topPercentage + "%";
+                } else {
+                    displayResult = "Ambiguous Scalp Issue";
+                    confidenceText = "AI Confidence Low (" + topPercentage + "%). Manual verification needed.";
+                }
+
+                final int finalPct = topPercentage;
+                runOnUiThread(() -> showHITLDialog("SCALP", displayResult, confidenceText, finalPct, filePath));
 
             } catch (Exception e) {
-                e.printStackTrace();
-                runOnUiThread(() -> {
-                    android.widget.Toast.makeText(this, "Lice Cloud Scan Failed. Check internet.", android.widget.Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(() -> Toast.makeText(this, "Scalp AI Scan Failed. Check internet.", Toast.LENGTH_LONG).show());
             }
         }).start();
     }
 
     private void showImageSourceDialog() {
-        String[] options = {"Take Photo", "Choose from Gallery"};
-        android.app.AlertDialog.Builder builder = new android.app.AlertDialog.Builder(this);
-        builder.setTitle(currentScanType.equals("SCALP") ? "Select Lice Photo" : "Select Skin Photo");
-        builder.setItems(options, (dialog, which) -> {
-            if (which == 0) {
-                // Option 0: CAMERA
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    dispatchTakePictureIntent();
-                } else {
-                    requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA);
-                }
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_image_source);
+
+        // Make the background transparent so rounded corners show
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        TextView tvSourceTitle = dialog.findViewById(R.id.tvSourceTitle);
+        Button btnCamera = dialog.findViewById(R.id.btnCamera);
+        Button btnGallery = dialog.findViewById(R.id.btnGallery);
+
+        tvSourceTitle.setText(currentScanType.equals("SCALP") ? "Select Lice Photo" : "Select Skin Photo");
+
+        btnCamera.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                dispatchTakePictureIntent();
             } else {
-                // Option 1: GALLERY
-                Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
-                pickGalleryPictureLauncher.launch(intent);
+                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA);
             }
         });
-        builder.show();
+
+        btnGallery.setOnClickListener(v -> {
+            dialog.dismiss();
+            Intent intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+            pickGalleryPictureLauncher.launch(intent);
+        });
+
+        dialog.show();
     }
 
-    @Override
+    // --- HUMAN IN THE LOOP (HITL) VERIFICATION ---
+    private void showHITLDialog(String scanType, String aiDiagnosis, String confidenceText, int confidenceScore, String filePath) {
+
+        // 1. Setup Custom Dialog
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_hitl_verification);
+
+        // Make the dialog background transparent so the rounded corners show perfectly
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        // 2. Bind UI Elements
+        TextView tvAiResult = dialog.findViewById(R.id.tvAiResult);
+        android.widget.CheckBox cbQ1 = dialog.findViewById(R.id.cbQ1);
+        android.widget.CheckBox cbQ2 = dialog.findViewById(R.id.cbQ2);
+        Button btnVerifySave = dialog.findViewById(R.id.btnVerifySave);
+        Button btnRescan = dialog.findViewById(R.id.btnRescan);
+
+        // 3. Populate Data
+        tvAiResult.setText("AI Scan: " + aiDiagnosis + "\n" + confidenceText);
+
+        if (scanType.equals("SKIN")) {
+            cbQ1.setText("Are there visible blisters/rashes on hands, feet, or mouth?");
+            cbQ2.setText("Does the child have a fever?");
+        } else {
+            cbQ1.setText("Are there white specks firmly attached to the hair shaft?");
+            cbQ2.setText("Is the child scratching their head frequently?");
+        }
+
+        // 4. Handle Save Button
+        btnVerifySave.setOnClickListener(v -> {
+            boolean isQ1Checked = cbQ1.isChecked();
+            boolean isQ2Checked = cbQ2.isChecked();
+
+            String finalDiagnosis = aiDiagnosis;
+            boolean isClearFromAI = aiDiagnosis.equalsIgnoreCase("Clear") || aiDiagnosis.equalsIgnoreCase("Healthy Scalp");
+
+            // RISK MATRIX LOGIC
+            if (scanType.equals("SKIN")) {
+                if (isQ1Checked) {
+                    finalDiagnosis = "High Risk: HFMD Symptoms Verified";
+                } else if (isQ2Checked && isClearFromAI) {
+                    finalDiagnosis = "Monitor: Non-Specific Symptoms";
+                } else if (!isQ1Checked && !isQ2Checked && !isClearFromAI) {
+                    finalDiagnosis = "Clear: AI False Positive Dismissed";
+                }
+            } else if (scanType.equals("SCALP")) {
+                if (isQ1Checked) {
+                    finalDiagnosis = "High Risk: Head Lice Verified";
+                } else if (isQ2Checked && isClearFromAI) {
+                    finalDiagnosis = "Monitor: Itchy Scalp";
+                } else if (!isQ1Checked && !isQ2Checked && !isClearFromAI) {
+                    finalDiagnosis = "Clear: AI False Positive Dismissed";
+                }
+            }
+
+            Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show();
+            uploadImageAndSaveRecord(filePath, scanType, finalDiagnosis, confidenceScore);
+
+            dialog.dismiss(); // Close dialog after save
+        });
+
+        // 5. Handle Rescan Button
+        btnRescan.setOnClickListener(v -> {
+            dialog.dismiss();
+            showImageSourceDialog();
+        });
+
+        dialog.setCancelable(false); // Force them to click a button
+        dialog.show();
+    }
+
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_health_check);
 
-        studentId = getIntent().getStringExtra("STUDENT_ID");
+        // 1. INITIALIZE PREFS AND CLIENT FIRST
+        client = new OkHttpClient();
+        prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
 
+        // 2. GRAB INTENTS
+        studentId = getIntent().getStringExtra("STUDENT_ID");
+        className = getIntent().getStringExtra("CLASS_NAME");
+
+        // 3. BIND TOP UI ELEMENTS
         ivHCBack = findViewById(R.id.ivHCBack);
         ivHCProfilePhoto = findViewById(R.id.ivHCProfilePhoto);
         tvHCName = findViewById(R.id.tvHCName);
+        tvHCClassName = findViewById(R.id.tvHCClassName);
         tvHCMyKid = findViewById(R.id.tvHCMyKid);
         tvHCHealthIssue = findViewById(R.id.tvHCHealthIssue);
-        tvHCParent1Details = findViewById(R.id.tvHCParent1Details);
-        tvHCParent2Details = findViewById(R.id.tvHCParent2Details);
 
+        // 4. BIND PARENT INFO ELEMENTS
+        tvP1Name = findViewById(R.id.tvP1Name);
+        tvP1Phone = findViewById(R.id.tvP1Phone);
+        tvP1Email = findViewById(R.id.tvP1Email);
+        tvP2Name = findViewById(R.id.tvP2Name);
+        tvP2Phone = findViewById(R.id.tvP2Phone);
+        tvP2Email = findViewById(R.id.tvP2Email);
+
+        ivCopyP1Phone = findViewById(R.id.ivCopyP1Phone);
+        ivCopyP1Email = findViewById(R.id.ivCopyP1Email);
+        ivCopyP2Phone = findViewById(R.id.ivCopyP2Phone);
+        ivCopyP2Email = findViewById(R.id.ivCopyP2Email);
+        layoutParent2 = findViewById(R.id.layoutParent2);
+
+        // 5. BIND NEW STATS & DROPDOWN UI
+        tvHCDaysPresent = findViewById(R.id.tvHCDaysPresent);
+        tvParentInfoToggle = findViewById(R.id.tvParentInfoToggle);
+        layoutParentDetails = findViewById(R.id.layoutParentDetails);
+        tvTodayStatus = findViewById(R.id.tvTodayStatus);
+        cvStatusPill = findViewById(R.id.cvStatusPill);
+
+        // 6. BIND SCAN BUTTONS AND WEEKLY UI
         btnScalpScan = findViewById(R.id.btnScalpScan);
         btnSkinScan = findViewById(R.id.btnSkinScan);
         btnFluCheck = findViewById(R.id.btnFluCheck);
 
+        btnViewAnalytics = findViewById(R.id.btnViewAnalytics);
+
+        ivScalpStatus = findViewById(R.id.ivScalpStatus);
+        tvScalpNotCompleted = findViewById(R.id.tvScalpNotCompleted);
+        tvScalpDate = findViewById(R.id.tvScalpDate);
+        tvScalpResult = findViewById(R.id.tvScalpResult);
+        layoutScalpCompleted = findViewById(R.id.layoutScalpCompleted);
+
+        ivSkinStatus = findViewById(R.id.ivSkinStatus);
+        tvSkinNotCompleted = findViewById(R.id.tvSkinNotCompleted);
+        tvSkinDate = findViewById(R.id.tvSkinDate);
+        tvSkinResult = findViewById(R.id.tvSkinResult);
+        layoutSkinCompleted = findViewById(R.id.layoutSkinCompleted);
+
+        ivFluStatus = findViewById(R.id.ivFluStatus);
+        tvFluNotCompleted = findViewById(R.id.tvFluNotCompleted);
+        tvFluDate = findViewById(R.id.tvFluDate);
+        tvFluResult = findViewById(R.id.tvFluResult);
+        layoutFluCompleted = findViewById(R.id.layoutFluCompleted);
+
+        // 7. SET CLASS NAME
+        if (className != null && !className.isEmpty()) {
+            tvHCClassName.setText(className);
+        } else {
+            tvHCClassName.setText("Loading Class..."); // Better UX while fetching
+        }
+
+        // 8. SET CLICK LISTENERS
         ivHCBack.setOnClickListener(v -> finish());
 
-        client = new OkHttpClient();
-        prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
+        tvParentInfoToggle.setOnClickListener(v -> {
+            if (layoutParentDetails.getVisibility() == android.view.View.GONE) {
+                layoutParentDetails.setVisibility(android.view.View.VISIBLE);
+                tvParentInfoToggle.setText("Hide Parent Information  ▲");
+            } else {
+                layoutParentDetails.setVisibility(android.view.View.GONE);
+                tvParentInfoToggle.setText("View Parent Information  ▼");
+            }
+        });
 
-        fetchStudentDetails();
+        btnViewAnalytics.setOnClickListener(v -> {
+            Toast.makeText(this, "Analytics Dashboard coming soon!", Toast.LENGTH_SHORT).show();
+        });
 
-        // --- BUTTON CLICKS ---
         btnFluCheck.setOnClickListener(v -> {
             Intent intent = new Intent(HealthCheckActivity.this, FluCheckActivity.class);
             intent.putExtra("STUDENT_ID", studentId);
@@ -449,9 +636,361 @@ public class HealthCheckActivity extends AppCompatActivity {
             currentScanType = "SCALP";
             showImageSourceDialog();
         });
+
+        // 9. NOW IT IS SAFE TO FETCH ALL DATA!
+        fetchStudentDetails();
+        fetchYearlyAttendance();
+        fetchTodayStatus();
+        fetchWeeklyHealthChecks();
     }
 
-    // --- CAMERA LOGIC ---
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Force the app to re-check the database every time this screen becomes active
+        fetchWeeklyHealthChecks();
+        fetchTodayStatus();
+    }
+
+    private void fetchClassName(String classId) {
+        String accessToken = prefs.getString("access_token", "");
+        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+
+        // Make sure "class" and "class_name" perfectly match your Supabase table and column!
+        String url = SUPABASE_URL + "/rest/v1/class?id=eq." + classId + "&select=name";
+
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + validAuthToken)
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) { }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try {
+                        JSONArray jsonArray = new JSONArray(response.body().string());
+                        if (jsonArray.length() > 0) {
+                            JSONObject classData = jsonArray.getJSONObject(0);
+
+                            // Grab the name
+                            String fetchedClassName = classData.optString("name", "Unknown Class");
+
+                            // Update the UI
+                            runOnUiThread(() -> tvHCClassName.setText(fetchedClassName));
+                        }
+                    } catch (Exception e) {
+                        Log.e("CAREBUDDY_CLASS", "JSON Parse Error", e);
+                    }
+                }
+            }
+        });
+    }
+
+    private void fetchWeeklyHealthChecks() {
+        if (studentId == null) return;
+
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setFirstDayOfWeek(java.util.Calendar.SUNDAY);
+        int currentDay = cal.get(java.util.Calendar.DAY_OF_WEEK);
+        cal.add(java.util.Calendar.DAY_OF_YEAR, java.util.Calendar.SUNDAY - currentDay);
+
+        String startOfWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
+
+        String accessToken = prefs.getString("access_token", "");
+        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+
+        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=eq." + studentId + "&created_at=gte." + startOfWeekDate;
+
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + validAuthToken)
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) { }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try {
+                        String jsonString = response.body().string();
+                        Log.d("CAREBUDDY_WEEKLY", "Weekly Data from Supabase: " + jsonString);
+
+                        JSONArray records = new JSONArray(jsonString);
+
+                        boolean scalpDone = false;
+                        boolean skinDone = false;
+                        boolean fluDone = false;
+
+                        SimpleDateFormat dbFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
+                        SimpleDateFormat displayFormat = new SimpleDateFormat("'Checked:' EEE, d MMM", Locale.getDefault());
+
+                        for (int i = 0; i < records.length(); i++) {
+                            JSONObject record = records.getJSONObject(i);
+                            String type = record.optString("type");
+                            String resultText = record.optString("result", "Clear");
+                            String rawDate = record.optString("created_at");
+
+                            // Grab the confidence as an integer
+                            int confScore = record.optInt("confidence", 0);
+
+                            String formattedDate = "Checked: Today";
+                            try {
+                                Date dateObj = dbFormat.parse(rawDate);
+                                formattedDate = displayFormat.format(dateObj);
+                            } catch (Exception ignored) {}
+
+                            // Append the confidence to the date line for the UI
+                            if (confScore > 0) {
+                                formattedDate = formattedDate + " | AI: " + confScore + "%";
+                            }
+
+                            // Since we want the data for the UI block, we capture the final variables
+                            final String finalDate = formattedDate;
+                            final String finalResult = resultText;
+
+                            if (type.equals("SCALP")) {
+                                scalpDone = true;
+                                runOnUiThread(() -> updateCardUI("SCALP", true, finalDate, finalResult));
+                            } else if (type.equals("SKIN")) {
+                                skinDone = true;
+                                runOnUiThread(() -> updateCardUI("SKIN", true, finalDate, finalResult));
+                            } else if (type.equals("FLU")) {
+                                fluDone = true;
+                                runOnUiThread(() -> updateCardUI("FLU", true, finalDate, finalResult));
+                            }
+                        }
+
+                        final boolean fScalp = scalpDone;
+                        final boolean fSkin = skinDone;
+                        final boolean fFlu = fluDone;
+
+                        runOnUiThread(() -> {
+                            if (!fScalp) updateCardUI("SCALP", false, "", "");
+                            if (!fSkin) updateCardUI("SKIN", false, "", "");
+                            if (!fFlu) updateCardUI("FLU", false, "", "");
+                        });
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                } else {
+                    Log.e("CAREBUDDY_WEEKLY", "Supabase Error: " + response.body().string());
+                }
+            }
+        });
+    }
+
+    // Helper method to toggle the Views, Colors, and Button text
+    private void updateCardUI(String type, boolean isCompleted, String date, String result) {
+        // Dynamic Color Palettes
+        int colorGreen = android.graphics.Color.parseColor("#2E7D32"); // Task Done
+        int colorOrange = android.graphics.Color.parseColor("#E65100"); // Monitor
+        int colorRed = android.graphics.Color.parseColor("#C62828");   // High Risk / Not Done
+        int colorTheme = android.graphics.Color.parseColor("#d1544e"); // CareBuddy Theme
+
+        int resultColor;
+        String resultPrefix;
+
+        // Determine the Risk Level from the text for the inner box
+        String lowerResult = result.toLowerCase();
+        if (lowerResult.contains("clear") || lowerResult.contains("healthy")) {
+            resultColor = colorGreen;
+            resultPrefix = "✅ ";
+        } else if (lowerResult.contains("monitor")) {
+            resultColor = colorOrange;
+            resultPrefix = "⚠️ ";
+        } else {
+            resultColor = colorRed;
+            resultPrefix = "❌ ";
+        }
+
+        if (type.equals("SCALP")) {
+            if (isCompleted) {
+                tvScalpNotCompleted.setVisibility(android.view.View.GONE);
+                layoutScalpCompleted.setVisibility(android.view.View.VISIBLE);
+                tvScalpDate.setText(date);
+                tvScalpResult.setText(resultPrefix + result);
+                tvScalpResult.setTextColor(resultColor);
+
+                // FIXED: Top icon now strictly means "Task Completed"
+                ivScalpStatus.setImageResource(R.drawable.ic_check);
+                ivScalpStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorGreen));
+
+                btnScalpScan.setText("Scan Again");
+                btnScalpScan.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E8DFD8")));
+                btnScalpScan.setTextColor(colorTheme);
+            } else {
+                tvScalpNotCompleted.setVisibility(android.view.View.VISIBLE);
+                layoutScalpCompleted.setVisibility(android.view.View.GONE);
+
+                ivScalpStatus.setImageResource(R.drawable.ic_clear);
+                ivScalpStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorTheme));
+
+                btnScalpScan.setText("Scan Now");
+                btnScalpScan.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colorTheme));
+                btnScalpScan.setTextColor(Color.WHITE);
+            }
+        }
+        else if (type.equals("SKIN")) {
+            if (isCompleted) {
+                tvSkinNotCompleted.setVisibility(android.view.View.GONE);
+                layoutSkinCompleted.setVisibility(android.view.View.VISIBLE);
+                tvSkinDate.setText(date);
+                tvSkinResult.setText(resultPrefix + result);
+                tvSkinResult.setTextColor(resultColor);
+
+                // FIXED: Top icon now strictly means "Task Completed"
+                ivSkinStatus.setImageResource(R.drawable.ic_check);
+                ivSkinStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorGreen));
+
+                btnSkinScan.setText("Scan Again");
+                btnSkinScan.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E8DFD8")));
+                btnSkinScan.setTextColor(colorTheme);
+            } else {
+                tvSkinNotCompleted.setVisibility(android.view.View.VISIBLE);
+                layoutSkinCompleted.setVisibility(android.view.View.GONE);
+
+                ivSkinStatus.setImageResource(R.drawable.ic_clear);
+                ivSkinStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorTheme));
+
+                btnSkinScan.setText("Scan Now");
+                btnSkinScan.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colorTheme));
+                btnSkinScan.setTextColor(Color.WHITE);
+            }
+        }
+        else if (type.equals("FLU")) {
+            if (isCompleted) {
+                tvFluNotCompleted.setVisibility(android.view.View.GONE);
+                layoutFluCompleted.setVisibility(android.view.View.VISIBLE);
+                tvFluDate.setText(date);
+                tvFluResult.setText(resultPrefix + result);
+                tvFluResult.setTextColor(resultColor);
+
+                // FIXED: Top icon now strictly means "Task Completed"
+                ivFluStatus.setImageResource(R.drawable.ic_check);
+                ivFluStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorGreen));
+
+                btnFluCheck.setText("Update Info");
+                btnFluCheck.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#E8DFD8")));
+                btnFluCheck.setTextColor(colorTheme);
+            } else {
+                tvFluNotCompleted.setVisibility(android.view.View.VISIBLE);
+                layoutFluCompleted.setVisibility(android.view.View.GONE);
+
+                ivFluStatus.setImageResource(R.drawable.ic_clear);
+                ivFluStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorTheme));
+
+                btnFluCheck.setText("Start Now");
+                btnFluCheck.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colorTheme));
+                btnFluCheck.setTextColor(Color.WHITE);
+            }
+        }
+    }    private void fetchYearlyAttendance() {
+        if (studentId == null) return;
+
+        String currentYear = new SimpleDateFormat("yyyy", Locale.getDefault()).format(new Date());
+        String accessToken = prefs.getString("access_token", "");
+
+        // FIXED 2: Using "status=in.(Present,Late)" tells Supabase to match BOTH statuses!
+        String url = SUPABASE_URL + "/rest/v1/attendance?student_id=eq." + studentId +
+                "&status=in.(Present,Late)&date=gte." + currentYear + "-01-01&select=id";
+
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + (accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken))
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {}
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try {
+                        JSONArray jsonArray = new JSONArray(response.body().string());
+                        int daysPresent = jsonArray.length();
+
+                        runOnUiThread(() -> tvHCDaysPresent.setText(daysPresent + " days"));
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+            }
+        });
+    }
+
+    private void fetchTodayStatus() {
+        if (studentId == null) return;
+
+        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+        String accessToken = prefs.getString("access_token", "");
+
+        String url = SUPABASE_URL + "/rest/v1/attendance?student_id=eq." + studentId + "&date=eq." + todayDate + "&select=status";
+
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + (accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken))
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                runOnUiThread(() -> cvStatusPill.setVisibility(android.view.View.GONE));
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try {
+                        JSONArray jsonArray = new JSONArray(response.body().string());
+
+                        if (jsonArray.length() > 0) {
+                            // 1. Parse the JSON safely on the background thread
+                            JSONObject firstRecord = jsonArray.getJSONObject(0);
+                            String finalStatus = firstRecord.optString("status", "None");
+
+                            // 2. Pass the final string into the UI thread
+                            runOnUiThread(() -> {
+                                cvStatusPill.setVisibility(android.view.View.VISIBLE);
+
+                                if (finalStatus.equals("Present")) {
+                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#E8F5E9")); // Light Green
+                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#2E7D32")); // Dark Green
+                                    tvTodayStatus.setText("✅ Present");
+                                } else if (finalStatus.equals("Late")) {
+                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#FFF3E0")); // Light Orange
+                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#E65100")); // Dark Orange
+                                    tvTodayStatus.setText("⏳ Late");
+                                } else if (finalStatus.equals("Absent")) {
+                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#FFEBEE")); // Light Red
+                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#C62828")); // Dark Red
+                                    tvTodayStatus.setText("❌ Absent");
+                                } else {
+                                    cvStatusPill.setVisibility(android.view.View.GONE);
+                                }
+                            });
+                        } else {
+                            // Not taken yet today
+                            runOnUiThread(() -> cvStatusPill.setVisibility(android.view.View.GONE));
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+            }
+        });
+    }
     // --- CAMERA LOGIC ---
     private void dispatchTakePictureIntent() {
         Intent takePictureIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
@@ -548,15 +1087,21 @@ public class HealthCheckActivity extends AppCompatActivity {
         }
     }
 
-    // --- FETCH STUDENT LOGIC (UNCHANGED) ---
+    // --- Helper function to copy text ---
+    private void copyToClipboard(String text) {
+        if (text == null || text.isEmpty() || text.equals("N/A")) return;
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData clip = ClipData.newPlainText("CareBuddy Contact", text);
+        clipboard.setPrimaryClip(clip);
+        Toast.makeText(this, "Copied to clipboard!", Toast.LENGTH_SHORT).show();
+    }
+
     private void fetchStudentDetails() {
         if (studentId == null) return;
-
         String accessToken = prefs.getString("access_token", "");
         String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
 
         String url = SUPABASE_URL + "/rest/v1/student?id=eq." + studentId + "&select=*";
-
         Request request = new Request.Builder()
                 .url(url)
                 .addHeader("apikey", SUPABASE_ANON_KEY)
@@ -565,9 +1110,7 @@ public class HealthCheckActivity extends AppCompatActivity {
 
         client.newCall(request).enqueue(new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {
-                runOnUiThread(() -> Toast.makeText(HealthCheckActivity.this, "Network Error", Toast.LENGTH_SHORT).show());
-            }
+            public void onFailure(Call call, IOException e) { }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
@@ -582,25 +1125,41 @@ public class HealthCheckActivity extends AppCompatActivity {
                             String healthIssue = studentData.optString("health_issue", "None");
                             String imageUrl = studentData.optString("image_url", "");
 
-                            String p1Name = studentData.optString("parent1_name", "");
-                            String p1Phone = studentData.optString("parent1_phone", "");
-                            String p1Email = studentData.optString("parent1_email", "");
+                            String p1Name = studentData.optString("parent1_name", "N/A");
+                            String p1Phone = studentData.optString("parent1_phone", "N/A");
+                            String p1Email = studentData.optString("parent1_email", "N/A");
 
                             String p2Name = studentData.optString("parent2_name", "");
-                            String p2Phone = studentData.optString("parent2_phone", "");
-                            String p2Email = studentData.optString("parent2_email", "");
+                            String p2Phone = studentData.optString("parent2_phone", "N/A");
+                            String p2Email = studentData.optString("parent2_email", "N/A");
+
+                            // THE FIX: Grab the class_id here!
+                            String fetchedClassId = studentData.optString("class_id", "");
 
                             runOnUiThread(() -> {
                                 tvHCName.setText(fullName);
                                 tvHCMyKid.setText("MyKid: " + myKid);
-                                tvHCHealthIssue.setText(healthIssue);
+                                tvHCHealthIssue.setText("⚠ Allergies: " + healthIssue);
 
-                                tvHCParent1Details.setText(p1Name + "\n" + p1Phone + "\n" + p1Email);
+                                // Populate Parent 1
+                                tvP1Name.setText(p1Name);
+                                tvP1Phone.setText(p1Phone);
+                                tvP1Email.setText(p1Email);
 
+                                ivCopyP1Phone.setOnClickListener(v -> copyToClipboard(p1Phone));
+                                ivCopyP1Email.setOnClickListener(v -> copyToClipboard(p1Email));
+
+                                // Populate Parent 2 if it exists
                                 if (!p2Name.isEmpty() && !p2Name.equals("null")) {
-                                    tvHCParent2Details.setText(p2Name + "\n" + p2Phone + "\n" + p2Email);
+                                    layoutParent2.setVisibility(android.view.View.VISIBLE);
+                                    tvP2Name.setText(p2Name);
+                                    tvP2Phone.setText(p2Phone);
+                                    tvP2Email.setText(p2Email);
+
+                                    ivCopyP2Phone.setOnClickListener(v -> copyToClipboard(p2Phone));
+                                    ivCopyP2Email.setOnClickListener(v -> copyToClipboard(p2Email));
                                 } else {
-                                    tvHCParent2Details.setText("N/A");
+                                    layoutParent2.setVisibility(android.view.View.GONE);
                                 }
 
                                 if (!imageUrl.isEmpty()) {
@@ -614,6 +1173,11 @@ public class HealthCheckActivity extends AppCompatActivity {
                                     Glide.with(HealthCheckActivity.this).load(R.drawable.ic_default_person).into(ivHCProfilePhoto);
                                 }
                             });
+
+                            // THE FIX: Trigger the secondary query to load the class name
+                            if (!fetchedClassId.isEmpty() && !fetchedClassId.equals("null")) {
+                                fetchClassName(fetchedClassId);
+                            }
                         }
                     } catch (Exception e) {
                         Log.e("CAREBUDDY_HC", "JSON Parse Error", e);

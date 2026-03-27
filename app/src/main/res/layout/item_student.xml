@@ -12,6 +12,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:id="@+id/btnHealthCheck"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:padding="16dp">
@@ -52,7 +53,7 @@
                 android:id="@+id/tvStatusAttendance"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="✅ Today's Attendance"
+                android:text="Today's Attendance Loading..."
                 android:textSize="10sp"
                 android:textColor="#5A7184"/>
 
@@ -60,7 +61,7 @@
                 android:id="@+id/tvStatusVisual"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="❌ Visual Symptom Check"
+                android:text="Visual Symptom Check Loading..."
                 android:textSize="10sp"
                 android:textColor="#5A7184"/>
 
@@ -68,22 +69,9 @@
                 android:id="@+id/tvStatusNonVisual"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="❌ Non-Visual Symptom Check"
+                android:text="Non-Visual Symptom Check Loading..."
                 android:textSize="10sp"
                 android:textColor="#5A7184"/>
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btnHealthCheck"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:text="Health Check"
-            android:textSize="10sp"
-            android:textColor="#FFFFFF"
-            android:backgroundTint="#d1544e"
-            app:cornerRadius="12dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:layout_marginStart="8dp"/>
     </LinearLayout>
 </androidx.cardview.widget.CardView>

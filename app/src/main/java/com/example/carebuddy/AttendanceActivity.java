@@ -1,12 +1,17 @@
 package com.example.carebuddy;
 
+import android.app.Dialog;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -18,7 +23,9 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.OkHttpClient;
@@ -58,7 +65,16 @@ public class AttendanceActivity extends AppCompatActivity {
 
         if (className != null) tvAttClassName.setText(className);
 
-        ivAttBack.setOnClickListener(v -> finish());
+        // 1. Handle UI Back Button Click
+        ivAttBack.setOnClickListener(v -> checkUnsavedChangesAndExit());
+
+        // 2. Handle Physical Phone Back Button/Swipe
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                checkUnsavedChangesAndExit();
+            }
+        });
 
         rvAttendanceList.setLayoutManager(new LinearLayoutManager(this));
         studentList = new ArrayList<>();
@@ -71,6 +87,48 @@ public class AttendanceActivity extends AppCompatActivity {
         fetchStudentsForAttendance();
 
         btnSubmitAttendance.setOnClickListener(v -> submitAttendanceData());
+    }
+
+    // --- NEW LOGIC: Check for changes before leaving ---
+    private void checkUnsavedChangesAndExit() {
+        boolean hasChanges = false;
+
+        // Look through the list. If any student is NOT "None", they made a change.
+        if (adapter != null && adapter.getStudentList() != null) {
+            for (AttendanceStudentModel student : adapter.getStudentList()) {
+                if (student.getStatus() != null && !student.getStatus().equals("None")) {
+                    hasChanges = true;
+                    break;
+                }
+            }
+        }
+
+        if (hasChanges) {
+            showUnsavedWarningDialog();
+        } else {
+            finish(); // No changes made, safe to just leave
+        }
+    }
+
+    private void showUnsavedWarningDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_unsaved_warning);
+        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+
+        dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+
+        Button btnCancel = dialog.findViewById(R.id.btnCancelExit);
+        Button btnConfirm = dialog.findViewById(R.id.btnConfirmExit);
+
+        btnCancel.setOnClickListener(v -> dialog.dismiss()); // Go back to editing
+
+        btnConfirm.setOnClickListener(v -> {
+            dialog.dismiss();
+            finish(); // Force exit
+        });
+
+        dialog.show();
     }
 
     private void fetchStudentsForAttendance() {
@@ -99,7 +157,10 @@ public class AttendanceActivity extends AppCompatActivity {
                             String imageUrl = obj.optString("image_url", "");
                             studentList.add(new AttendanceStudentModel(id, fullName, imageUrl));
                         }
-                        runOnUiThread(() -> adapter.notifyDataSetChanged());
+
+                        // Once students are loaded, check if attendance was already taken today!
+                        fetchExistingAttendance();
+
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -108,24 +169,107 @@ public class AttendanceActivity extends AppCompatActivity {
         });
     }
 
+    private void fetchExistingAttendance() {
+        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+        String accessToken = prefs.getString("access_token", "");
+
+        String url = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate + "&select=*";
+
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + accessToken)
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                // If it fails, just show the blank student list
+                runOnUiThread(() -> adapter.notifyDataSetChanged());
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try {
+                        JSONArray jsonArray = new JSONArray(response.body().string());
+
+                        // Loop through saved records and match them to our students
+                        for (int i = 0; i < jsonArray.length(); i++) {
+                            JSONObject record = jsonArray.getJSONObject(i);
+                            String studentId = record.optString("student_id");
+                            String status = record.optString("status", "None");
+                            String remarks = record.optString("remarks", "");
+
+                            for (AttendanceStudentModel student : studentList) {
+                                if (student.getId().equals(studentId)) {
+                                    student.setStatus(status);
+                                    student.setRemarks(remarks);
+                                    break;
+                                }
+                            }
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+                // Update the UI so the adapter selects the correct radio buttons
+                runOnUiThread(() -> adapter.notifyDataSetChanged());
+            }
+        });
+    }
+
     private void submitAttendanceData() {
         List<AttendanceStudentModel> finalData = adapter.getStudentList();
 
         for (AttendanceStudentModel student : finalData) {
-            if (student.getStatus().equals("None")) {
+            if (student.getStatus() == null || student.getStatus().equals("None")) {
                 Toast.makeText(this, "Please mark attendance for all students!", Toast.LENGTH_LONG).show();
-                return; // Stop the save process
+                return;
             }
         }
 
-        // 1. Disable button so teacher doesn't double-click it
         runOnUiThread(() -> {
             btnSubmitAttendance.setEnabled(false);
             btnSubmitAttendance.setText("Saving...");
         });
 
-        // 2. Build the JSON Array Payload for Bulk Insert
+        String accessToken = prefs.getString("access_token", "");
+        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+
+        // STEP 1: Delete any existing attendance records for TODAY to prevent duplicate rows
+        String deleteUrl = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate;
+
+        Request deleteRequest = new Request.Builder()
+                .url(deleteUrl)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + validAuthToken)
+                .delete() // Send a DELETE request
+                .build();
+
+        client.newCall(deleteRequest).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                runOnUiThread(() -> {
+                    Toast.makeText(AttendanceActivity.this, "Network Error!", Toast.LENGTH_SHORT).show();
+                    btnSubmitAttendance.setEnabled(true);
+                    btnSubmitAttendance.setText("Save Attendance");
+                });
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                // STEP 2: Now that the old data is cleared, insert the updated data
+                insertUpdatedAttendance(finalData, validAuthToken);
+            }
+        });
+    }
+
+    private void insertUpdatedAttendance(List<AttendanceStudentModel> finalData, String validAuthToken) {
         JSONArray payloadArray = new JSONArray();
+        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+
         try {
             for (AttendanceStudentModel student : finalData) {
                 JSONObject record = new JSONObject();
@@ -133,27 +277,20 @@ public class AttendanceActivity extends AppCompatActivity {
                 record.put("student_id", student.getId());
                 record.put("status", student.getStatus());
                 record.put("remarks", student.getRemarks());
+                record.put("date", todayDate); // Make sure date is explicitly sent
 
                 payloadArray.put(record);
             }
         } catch (Exception e) {
-            Log.e("CAREBUDDY_ATTENDANCE", "Error building JSON", e);
             return;
         }
 
-        // 3. Send to Supabase via POST
-        String accessToken = prefs.getString("access_token", "");
-
-        // THE FIX 1: If your login token expired, fallback to the Anon Key to prevent 401 errors!
-        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
-
-        String url = SUPABASE_URL + "/rest/v1/attendance";
-
         MediaType JSON = MediaType.parse("application/json; charset=utf-8");
         RequestBody body = RequestBody.create(payloadArray.toString(), JSON);
+        String insertUrl = SUPABASE_URL + "/rest/v1/attendance";
 
         Request request = new Request.Builder()
-                .url(url)
+                .url(insertUrl)
                 .addHeader("apikey", SUPABASE_ANON_KEY)
                 .addHeader("Authorization", "Bearer " + validAuthToken)
                 .addHeader("Content-Type", "application/json")
@@ -164,9 +301,8 @@ public class AttendanceActivity extends AppCompatActivity {
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                Log.e("CAREBUDDY_ATTENDANCE", "Network Error", e);
                 runOnUiThread(() -> {
-                    Toast.makeText(AttendanceActivity.this, "Network Error! Try again.", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(AttendanceActivity.this, "Save Failed!", Toast.LENGTH_SHORT).show();
                     btnSubmitAttendance.setEnabled(true);
                     btnSubmitAttendance.setText("Save Attendance");
                 });
@@ -174,29 +310,16 @@ public class AttendanceActivity extends AppCompatActivity {
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    runOnUiThread(() -> {
-                        Toast.makeText(AttendanceActivity.this, "Attendance Saved Successfully! ✅", Toast.LENGTH_LONG).show();
-                        finish(); // Closes the attendance screen and goes back to the class list
-                    });
-                } else {
-                    // THE FIX 2: Read the actual error from Supabase and show it in the Toast
-                    String errText = response.body().string();
-                    Log.e("CAREBUDDY_ATTENDANCE", "Database Error: " + errText);
-
-                    runOnUiThread(() -> {
-                        String shortError = "Failed to save.";
-                        try {
-                            // Try to grab the exact "message" from the Supabase JSON error
-                            JSONObject errObj = new JSONObject(errText);
-                            shortError = errObj.optString("message", errText);
-                        } catch (Exception ignored) {}
-
-                        Toast.makeText(AttendanceActivity.this, "Error: " + shortError, Toast.LENGTH_LONG).show();
+                runOnUiThread(() -> {
+                    if (response.isSuccessful()) {
+                        Toast.makeText(AttendanceActivity.this, "Attendance Saved! ✅", Toast.LENGTH_LONG).show();
+                        finish();
+                    } else {
+                        Toast.makeText(AttendanceActivity.this, "Database Error. Try again.", Toast.LENGTH_LONG).show();
                         btnSubmitAttendance.setEnabled(true);
                         btnSubmitAttendance.setText("Save Attendance");
-                    });
-                }
+                    }
+                });
             }
         });
     }

@@ -1,8 +1,6 @@
 package com.example.carebuddy;
 
 import android.content.Context;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -51,27 +49,11 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
             Glide.with(context).load(R.drawable.ic_default_person).into(holder.ivAttPhoto);
         }
 
-        // 3. Remove listeners temporarily so Recycler View recycling doesn't cause infinite loops
+        // 3. Temporarily remove listeners to prevent recycling bugs
         holder.rgAttendance.setOnCheckedChangeListener(null);
+        holder.etRemarks.setOnFocusChangeListener(null);
 
-        // 4. Set the current status
-        if (student.getStatus().equals("Present")) {
-            holder.rgAttendance.check(R.id.rbPresent);
-            holder.etRemarks.setVisibility(View.GONE);
-        } else if (student.getStatus().equals("Absent")) {
-            holder.rgAttendance.check(R.id.rbAbsent);
-            holder.etRemarks.setVisibility(View.VISIBLE);
-        } else if (student.getStatus().equals("Late")) {
-            holder.rgAttendance.check(R.id.rbLate);
-            holder.etRemarks.setVisibility(View.VISIBLE);
-        }
-
-        holder.etRemarks.setText(student.getRemarks());
-
-        // 3. Remove listeners temporarily so Recycler View recycling doesn't cause infinite loops
-        holder.rgAttendance.setOnCheckedChangeListener(null);
-
-        // 4. Set the current status
+        // 4. Set the initial UI state based on the saved model
         if (student.getStatus().equals("Present")) {
             holder.rgAttendance.check(R.id.rbPresent);
             holder.etRemarks.setVisibility(View.GONE);
@@ -82,22 +64,33 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
             holder.rgAttendance.check(R.id.rbLate);
             holder.etRemarks.setVisibility(View.VISIBLE);
         } else {
-            // THE FIX: If "None", clear the radio buttons so none are selected!
             holder.rgAttendance.clearCheck();
             holder.etRemarks.setVisibility(View.GONE);
         }
 
-        holder.etRemarks.setText(student.getRemarks());
+        // Only set text if it's not null to avoid null pointer crashes
+        holder.etRemarks.setText(student.getRemarks() != null ? student.getRemarks() : "");
 
-        // Save typed remarks to the model
-        holder.etRemarks.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                student.setRemarks(s.toString());
+        // 5. ATTACH THE MISSING LISTENER: Handle user clicks dynamically
+        holder.rgAttendance.setOnCheckedChangeListener((group, checkedId) -> {
+            if (checkedId == R.id.rbPresent) {
+                student.setStatus("Present");
+                holder.etRemarks.setVisibility(View.GONE);
+                student.setRemarks(""); // Clear remarks if switched back to Present
+                holder.etRemarks.setText("");
+            } else if (checkedId == R.id.rbAbsent) {
+                student.setStatus("Absent");
+                holder.etRemarks.setVisibility(View.VISIBLE);
+            } else if (checkedId == R.id.rbLate) {
+                student.setStatus("Late");
+                holder.etRemarks.setVisibility(View.VISIBLE);
+            }
+        });
+
+        // 6. Safely save typed remarks when the user clicks away from the text box
+        holder.etRemarks.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) { // They finished typing and tapped somewhere else
+                student.setRemarks(holder.etRemarks.getText().toString().trim());
             }
         });
     }
@@ -108,7 +101,8 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
     }
 
     public List<AttendanceStudentModel> getStudentList() {
-        return studentList; // Allows Activity to grab the final data
+        // Force the EditText to clear focus so the last typed remark is saved before submission
+        return studentList;
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {

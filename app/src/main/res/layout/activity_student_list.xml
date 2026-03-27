@@ -11,39 +11,31 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:padding="20dp"
-        android:gravity="center_vertical">
+        android:gravity="center_vertical"
+        android:background="#FFFFFF"
+        android:elevation="4dp">
 
         <ImageView
             android:id="@+id/ivBackButton"
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:src="@android:drawable/ic_menu_revert"
+            android:src="@drawable/ic_arrow_back"
             app:tint="#714320"
             android:layout_alignParentStart="true"
             android:layout_centerVertical="true"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"/>
 
-        <LinearLayout
+        <TextView
+            android:id="@+id/tvHeaderClassName"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_centerInParent="true">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Care"
-                android:textSize="22sp"
-                android:textStyle="bold"
-                android:textColor="#714320"/>
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Buddy"
-                android:textSize="22sp"
-                android:textStyle="bold"
-                android:textColor="#d1544e"/>
-        </LinearLayout>
+            android:text="Sunflower Class"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="#714320"
+            android:layout_centerInParent="true"/>
     </RelativeLayout>
 
     <androidx.core.widget.NestedScrollView
@@ -55,47 +47,19 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="20dp"
-            android:paddingBottom="20dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="bottom"
-                android:layout_marginBottom="16dp">
-
-                <TextView
-                    android:id="@+id/tvHeaderClassName"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Sunflower Class"
-                    android:textColor="#714320"
-                    android:textStyle="bold"
-                    android:textSize="24sp"/>
-
-                <TextView
-                    android:id="@+id/tvStudentCount"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0 students"
-                    android:textColor="#5A7184"
-                    android:textSize="14sp"
-                    android:layout_marginBottom="2dp"/>
-            </LinearLayout>
+            android:padding="20dp">
 
             <Button
                 android:id="@+id/btnTakeAttendance"
                 android:layout_width="match_parent"
-                android:layout_height="60dp"
-                android:text="Take Today's Attendance"
+                android:layout_height="50dp"
+                android:text="Take Today's Attendance (0/0)"
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:textColor="#FFFFFF"
                 android:backgroundTint="#d1544e"
                 app:cornerRadius="30dp"
-                android:layout_marginBottom="16dp"/>
+                android:layout_marginBottom="24dp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -107,33 +71,33 @@
                 android:layout_marginBottom="8dp"/>
 
             <RelativeLayout
-            android:layout_width="match_parent"
-            android:layout_height="20dp"
-            android:layout_marginBottom="10dp">
-
-            <ProgressBar
-                android:id="@+id/pbClassProgress"
-                style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:progress="50"
-                android:progressDrawable="@drawable/custom_progress_bar" />
+                android:layout_height="20dp"
+                android:layout_marginBottom="16dp">
+
+                <ProgressBar
+                    android:id="@+id/pbClassProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/custom_progress_bar" />
 
                 <TextView
                     android:id="@+id/tvProgressText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_centerInParent="true"
-                    android:text="50%"
+                    android:text="0%"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
-        </RelativeLayout>
+            </RelativeLayout>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Weekly Health Check's Progress"
+                android:text="Weekly Health Check Progress"
                 android:textColor="#714320"
                 android:textStyle="bold"
                 android:textSize="14sp"
@@ -149,7 +113,7 @@
                     style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:progress="50"
+                    android:progress="0"
                     android:progressDrawable="@drawable/custom_progress_bar" />
 
                 <TextView
@@ -157,10 +121,35 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_centerInParent="true"
-                    android:text="50%"
+                    android:text="0%"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp"
                     android:textStyle="bold" />
+            </RelativeLayout>
+
+            <RelativeLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Students"
+                    android:textColor="#714320"
+                    android:textStyle="bold"
+                    android:textSize="18sp"
+                    android:layout_alignParentStart="true"/>
+
+                <TextView
+                    android:id="@+id/tvStudentCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0 Student(s)"
+                    android:textColor="#5A7184"
+                    android:textSize="14sp"
+                    android:layout_alignParentEnd="true"
+                    android:layout_centerVertical="true"/>
             </RelativeLayout>
 
             <androidx.recyclerview.widget.RecyclerView

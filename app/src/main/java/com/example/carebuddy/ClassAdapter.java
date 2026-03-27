@@ -2,10 +2,13 @@ package com.example.carebuddy;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
@@ -32,20 +35,57 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
     @Override
     public void onBindViewHolder(@NonNull ClassViewHolder holder, int position) {
         ClassModel currentClass = classList.get(position);
+
         holder.tvClassName.setText(currentClass.getName());
 
-        // LOAD CLASS IMAGE WITH GLIDE
+        // Set the description from the database
+        if (currentClass.getDescription() != null && !currentClass.getDescription().isEmpty()) {
+            holder.tvClassDescription.setText(currentClass.getDescription());
+        } else {
+            holder.tvClassDescription.setText("No description available");
+        }
+
         if (currentClass.getImageUrl() != null && !currentClass.getImageUrl().isEmpty()) {
             Glide.with(context)
                     .load(currentClass.getImageUrl())
-                    .circleCrop() // Makes the image circular automatically!
+                    .circleCrop()
                     .into(holder.ivClassIcon);
         } else {
-            // Fallback icon if no picture was uploaded
             holder.ivClassIcon.setImageResource(android.R.drawable.btn_star_big_on);
         }
 
-        // CLICK LISTENER TO GO TO STUDENT LIST
+        // --- DYNAMIC PROGRESS LOGIC ---
+        int progressPercent = currentClass.getProgressPercentage();
+        int pending = currentClass.getPendingStudents();
+
+        holder.pbClassProgress.setVisibility(View.VISIBLE);
+        holder.tvProgressPercentage.setVisibility(View.VISIBLE);
+
+        holder.pbClassProgress.setProgress(progressPercent);
+        holder.tvProgressPercentage.setText(progressPercent + "%");
+
+        // DYNAMIC COLOR CODING FOR PROGRESS BAR
+        int colorInt;
+        if (progressPercent < 33) {
+            colorInt = Color.parseColor("#d1544e"); // Red
+        } else if (progressPercent <= 66) {
+            colorInt = Color.parseColor("#E67E22"); // Orange
+        } else {
+            colorInt = Color.parseColor("#27AE60"); // Green
+        }
+
+        holder.pbClassProgress.setProgressTintList(ColorStateList.valueOf(colorInt));
+        holder.tvProgressPercentage.setTextColor(colorInt);
+
+        // --- PENDING STUDENTS LOGIC ---
+        if (pending > 0) {
+            holder.tvPendingRecords.setText(pending + " student health records pending");
+            holder.tvPendingRecords.setTextColor(Color.parseColor("#d1544e")); // Red
+        } else {
+            holder.tvPendingRecords.setText("All health records completed! ✅");
+            holder.tvPendingRecords.setTextColor(Color.parseColor("#2E7D32")); // Green
+        }
+
         holder.itemView.setOnClickListener(v -> {
             Intent intent = new Intent(context, StudentListActivity.class);
             intent.putExtra("CLASS_ID", currentClass.getId());
@@ -61,12 +101,20 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
 
     public static class ClassViewHolder extends RecyclerView.ViewHolder {
         TextView tvClassName;
+        TextView tvClassDescription; // Added
         ImageView ivClassIcon;
+        TextView tvProgressPercentage;
+        ProgressBar pbClassProgress;
+        TextView tvPendingRecords; // Added
 
         public ClassViewHolder(@NonNull View itemView) {
             super(itemView);
             tvClassName = itemView.findViewById(R.id.tvClassName);
+            tvClassDescription = itemView.findViewById(R.id.tvClassDescription);
             ivClassIcon = itemView.findViewById(R.id.ivClassIcon);
+            tvProgressPercentage = itemView.findViewById(R.id.tvProgressPercentage);
+            pbClassProgress = itemView.findViewById(R.id.pbClassProgress);
+            tvPendingRecords = itemView.findViewById(R.id.tvPendingRecords);
         }
     }
 }

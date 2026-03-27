@@ -15,15 +15,16 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="20dp">
+            android:orientation="vertical">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:layout_marginBottom="24dp">
+                android:padding="20dp"
+                android:background="#FFFFFF"
+                android:elevation="4dp">
 
                 <ImageView
                     android:id="@+id/ivMenuToggle"
@@ -92,87 +93,186 @@
                 </androidx.cardview.widget.CardView>
             </LinearLayout>
 
-            <androidx.cardview.widget.CardView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="#d1544e"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="4dp"
-                android:layout_marginBottom="20dp">
-                <LinearLayout
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <androidx.cardview.widget.CardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="20dp">
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="⭐ Weekly Progress"
-                        android:textColor="#FFFFFF"
-                        android:textSize="14sp"
-                        android:layout_marginBottom="8dp"/>
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Health Check Overview"
-                        android:textColor="#FFFFFF"
-                        android:textStyle="bold"
-                        android:textSize="22sp"
-                        android:layout_marginBottom="4dp"/>
-                    <RelativeLayout
+                    app:cardBackgroundColor="#d1544e"
+                    app:cardCornerRadius="20dp"
+                    app:cardElevation="4dp"
+                    android:layout_marginBottom="20dp">
+
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp">
+                        android:orientation="vertical"
+                        android:padding="20dp">
+
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Week of\nDecember 2 - 8, 2025"
+                            android:text="⭐ Weekly Progress"
                             android:textColor="#FFFFFF"
                             android:textSize="14sp"
-                            android:layout_alignParentStart="true"/>
+                            android:layout_marginBottom="8dp"/>
+
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="1/3 Class Completed"
+                            android:text="Health Check Overview"
                             android:textColor="#FFFFFF"
+                            android:textStyle="bold"
+                            android:textSize="22sp"
+                            android:layout_marginBottom="4dp"/>
+
+                        <RelativeLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginBottom="8dp">
+                            <TextView
+                                android:id="@+id/tvWeekRange"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Week of\nLoading..."
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:layout_alignParentStart="true"/>
+
+                            <TextView
+                                android:id="@+id/tvClassesCompleted"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="0/0 Class Completed"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:layout_alignParentEnd="true" />
+                        </RelativeLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginBottom="10dp">
+
+                            <ProgressBar
+                                android:id="@+id/pbOverallProgress"
+                                android:layout_width="0dp"
+                                android:layout_height="8dp"
+                                android:layout_weight="1"
+                                style="?android:attr/progressBarStyleHorizontal"
+                                android:progress="0"
+                                android:progressTint="#FFFFFF"
+                                android:progressBackgroundTint="#6C2724"
+                                android:layout_marginEnd="12dp"/>
+
+                            <TextView
+                                android:id="@+id/tvOverallPercentage"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="0%"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvViewRequirementsToggle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="ⓘ View Requirements   ▼"
+                            android:textColor="#FFFFFF"
+                            android:padding="8dp"
+                            android:background="@drawable/border_white_rounded"
+                            android:gravity="center"
                             android:textSize="12sp"
-                            android:layout_alignParentEnd="true" />
-                    </RelativeLayout>
-                    <ProgressBar
-                        android:layout_width="match_parent"
-                        android:layout_height="8dp"
-                        style="?android:attr/progressBarStyleHorizontal"
-                        android:progress="33"
-                        android:progressTint="#FFFFFF"
-                        android:progressBackgroundTint="#9A3C38"
-                        android:layout_marginBottom="16dp"/>
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="ⓘ View Requirements   ▼"
-                        android:textColor="#FFFFFF"
-                        android:padding="8dp"
-                        android:background="@drawable/border_white_rounded"
-                        android:gravity="center"
-                        android:textSize="12sp"/>
-                </LinearLayout>
-            </androidx.cardview.widget.CardView>
+                            android:clickable="true"
+                            android:focusable="true"/>
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="My Classes"
-                android:textSize="20sp"
-                android:textStyle="bold"
-                android:textColor="#714320"
-                android:layout_marginBottom="16dp"/>
+                        <LinearLayout
+                            android:id="@+id/layoutRequirementsDropdown"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:layout_marginTop="12dp"
+                            android:visibility="gone"
+                            android:background="#9A3C38"
+                            android:padding="12dp">
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvClasses"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:nestedScrollingEnabled="false" />
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="To advance overall progress, the following health assessments must be completed for every registered student within the current calendar week:"
+                                android:textColor="#FFFFFF"
+                                android:textSize="11sp"
+                                android:layout_marginBottom="8dp"/>
 
+                            <TextView
+                                android:id="@+id/reqScalp"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="1. Scalp Image Evaluation"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:drawableStart="@drawable/ic_clear"
+                                android:drawableTint="#FFAAAAAA"
+                                android:drawablePadding="8dp"
+                                android:gravity="center_vertical"
+                                android:layout_marginBottom="4dp"/>
+
+                            <TextView
+                                android:id="@+id/reqSkin"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="2. Skin Surface Examination (HFMD)"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:drawableStart="@drawable/ic_clear"
+                                android:drawableTint="#FFAAAAAA"
+                                android:drawablePadding="8dp"
+                                android:gravity="center_vertical"
+                                android:layout_marginBottom="4dp"/>
+
+                            <TextView
+                                android:id="@+id/reqFlu"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="3. Influenza Symptom Questionnaire"
+                                android:textColor="#FFFFFF"
+                                android:textSize="12sp"
+                                android:textStyle="bold"
+                                android:drawableStart="@drawable/ic_clear"
+                                android:drawableTint="#FFAAAAAA"
+                                android:drawablePadding="8dp"
+                                android:gravity="center_vertical"/>
+                        </LinearLayout>
+                    </LinearLayout>
+                </androidx.cardview.widget.CardView>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="My Classes"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:textColor="#714320"
+                    android:layout_marginBottom="16dp"/>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvClasses"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false" />
+
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 

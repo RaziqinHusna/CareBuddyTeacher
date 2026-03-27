@@ -92,7 +92,7 @@
             android:layout_marginTop="8dp"
             android:background="@android:drawable/edit_text"
             android:hint="Reason / Notes (Optional)"
-            android:textColorHint="#999999"
+            android:textColorHint="#714320"
             android:textColor="#714320"
             android:textSize="14sp"
             android:padding="8dp"

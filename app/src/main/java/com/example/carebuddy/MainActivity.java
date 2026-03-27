@@ -32,7 +32,6 @@ public class MainActivity extends AppCompatActivity {
     private OkHttpClient client;
     private ExecutorService executorService;
 
-    // --- PASTE YOUR SUPABASE CREDENTIALS HERE ---
     private static final String SUPABASE_URL = "***REMOVED***";
     private static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
@@ -42,10 +41,10 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        // 1. CHECK "REMEMBER ME" BEFORE LOADING THE LOGIN SCREEN
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
         long sessionExpiry = prefs.getLong("session_expiry", 0);
 
+        // 1. Check if the 2-hour session is still valid
         if (System.currentTimeMillis() < sessionExpiry) {
             goToDashboard();
             return;
@@ -60,6 +59,13 @@ public class MainActivity extends AppCompatActivity {
 
         client = new OkHttpClient();
         executorService = Executors.newSingleThreadExecutor();
+
+        // 2. Load saved email if "Remember Me" was previously checked
+        String savedEmail = prefs.getString("saved_email", "");
+        if (!savedEmail.isEmpty()) {
+            etEmail.setText(savedEmail);
+            cbRememberMe.setChecked(true);
+        }
 
         btnLogin.setOnClickListener(v -> {
             String email = etEmail.getText().toString().trim();
@@ -111,7 +117,6 @@ public class MainActivity extends AppCompatActivity {
                             try {
                                 if (response.isSuccessful()) {
                                     JSONObject jsonResponse = new JSONObject(responseData);
-
                                     JSONObject user = jsonResponse.optJSONObject("user");
                                     JSONObject metadata = user != null ? user.optJSONObject("user_metadata") : null;
                                     String role = metadata != null ? metadata.optString("role", "none") : "none";
@@ -119,27 +124,24 @@ public class MainActivity extends AppCompatActivity {
                                     if ("teacher".equals(role)) {
                                         String accessToken = jsonResponse.optString("access_token", "");
                                         String teacherId = user.optString("id", "");
-
-                                        String teacherName = "Teacher";
-                                        if (metadata != null) {
-                                            teacherName = metadata.optString("name", metadata.optString("full_name", "Teacher"));
-                                        }
-
-                                        // FIX: Declare editor first, then save everything
-                                        SharedPreferences.Editor editor = prefs.edit();
-
+                                        String teacherName = metadata != null ? metadata.optString("name", metadata.optString("full_name", "Teacher")) : "Teacher";
                                         String avatarUrl = metadata != null ? metadata.optString("avatar_url", "") : "";
 
+                                        SharedPreferences.Editor editor = prefs.edit();
                                         editor.putString("access_token", accessToken);
                                         editor.putString("teacher_name", teacherName);
                                         editor.putString("teacher_id", teacherId);
                                         editor.putString("teacher_avatar", avatarUrl);
 
+                                        // 3. Enforce a strict 2-hour session (7,200,000 milliseconds)
+                                        long expiryTime = System.currentTimeMillis() + (2L * 60 * 60 * 1000);
+                                        editor.putLong("session_expiry", expiryTime);
+
+                                        // 4. Remember email logic instead of session logic
                                         if (cbRememberMe.isChecked()) {
-                                            long expiryTime = System.currentTimeMillis() + (7L * 24 * 60 * 60 * 1000);
-                                            editor.putLong("session_expiry", expiryTime);
+                                            editor.putString("saved_email", email);
                                         } else {
-                                            editor.putLong("session_expiry", 0);
+                                            editor.remove("saved_email");
                                         }
 
                                         editor.apply();
