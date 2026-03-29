@@ -46,4 +46,5 @@ dependencies {
     implementation 'com.google.ai.edge.litert:litert:1.0.1'
     implementation 'com.google.ai.edge.litert:litert-support:1.0.1'
     implementation 'com.github.yalantis:ucrop:2.2.8'
+    implementation 'com.github.PhilJay:MPAndroidChart:v3.1.0'
 }

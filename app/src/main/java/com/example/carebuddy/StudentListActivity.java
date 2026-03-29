@@ -31,7 +31,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-public class StudentListActivity extends AppCompatActivity {
+public class StudentListActivity extends BaseActivity {
 
     private ImageView ivBackButton;
     private TextView tvHeaderClassName;

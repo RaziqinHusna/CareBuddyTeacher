@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:cardBackgroundColor="#FFFFFF"
+    app:cardCornerRadius="20dp"
+    app:cardElevation="8dp"
+    android:layout_margin="24dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Filter Health Records"
+            android:textColor="#714320"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:layout_marginBottom="16dp"/>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="By Scan Type"
+            android:textColor="#5A7184"
+            android:textStyle="bold"
+            android:textSize="12sp"
+            android:layout_marginBottom="4dp"/>
+
+        <RadioGroup
+            android:id="@+id/rgFilterType"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="16dp">
+            <RadioButton android:id="@+id/rbTypeAll" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="All Types" android:textColor="#714320" android:buttonTint="#d1544e" android:checked="true"/>
+            <RadioButton android:id="@+id/rbTypeScalp" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Scalp Scan (Lice)" android:textColor="#714320" android:buttonTint="#d1544e"/>
+            <RadioButton android:id="@+id/rbTypeSkin" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Skin Scan (HFMD)" android:textColor="#714320" android:buttonTint="#d1544e"/>
+            <RadioButton android:id="@+id/rbTypeFlu" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Flu Check" android:textColor="#714320" android:buttonTint="#d1544e"/>
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="By Timeframe"
+            android:textColor="#5A7184"
+            android:textStyle="bold"
+            android:textSize="12sp"
+            android:layout_marginBottom="4dp"/>
+
+        <RadioGroup
+            android:id="@+id/rgFilterTime"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="24dp">
+            <RadioButton android:id="@+id/rbTimeAll" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="All Time" android:textColor="#714320" android:buttonTint="#d1544e" android:checked="true"/>
+            <RadioButton android:id="@+id/rbTimeToday" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Today" android:textColor="#714320" android:buttonTint="#d1544e"/>
+            <RadioButton android:id="@+id/rbTimeWeek" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="This Week" android:textColor="#714320" android:buttonTint="#d1544e"/>
+            <RadioButton android:id="@+id/rbTimeMonth" app:buttonTint="@color/radio_tint" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="This Month" android:textColor="#714320" android:buttonTint="#d1544e"/>
+        </RadioGroup>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:weightSum="2">
+
+            <Button
+                android:id="@+id/btnFilterCancel"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_weight="1"
+                android:text="Cancel"
+                android:textColor="#714320"
+                android:backgroundTint="#F0F0F0"
+                app:cornerRadius="12dp" />
+
+            <Button
+                android:id="@+id/btnFilterApply"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_weight="1"
+                android:text="Apply Filter"
+                android:textColor="#FFFFFF"
+                android:backgroundTint="#d1544e"
+                app:cornerRadius="12dp" />
+        </LinearLayout>
+    </LinearLayout>
+</androidx.cardview.widget.CardView>

@@ -8,7 +8,6 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -30,27 +29,19 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
-import android.os.Handler;
-import android.os.Looper;
-import android.app.Dialog;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
-import android.view.Window;
-import android.widget.Button;
-
 import java.util.Calendar;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
 import android.view.View;
 
-public class DashboardActivity extends AppCompatActivity {
+public class DashboardActivity extends BaseActivity {
 
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
     private ImageView ivMenuToggle;
     private TextView tvWelcomeName;
     private TextView btnSignOut;
-    private ImageView ivTeacherProfile; // ADDED THIS
+    private ImageView ivTeacherProfile;
 
     // RECYCLER VIEW VARIABLES
     private RecyclerView rvClasses;
@@ -59,11 +50,6 @@ public class DashboardActivity extends AppCompatActivity {
 
     private SharedPreferences prefs;
     private OkHttpClient client;
-
-    // --- TIMEOUT VARIABLES ---
-    private Handler inactivityHandler;
-    private Runnable inactivityRunnable;
-    private static final long INACTIVITY_TIMEOUT = 7200000;
 
     private static final String SUPABASE_URL = "***REMOVED***";
     private static final String SUPABASE_ANON_KEY = "***REMOVED***";
@@ -78,7 +64,7 @@ public class DashboardActivity extends AppCompatActivity {
         ivMenuToggle = findViewById(R.id.ivMenuToggle);
         tvWelcomeName = findViewById(R.id.tvWelcomeName);
         btnSignOut = findViewById(R.id.btnSignOut);
-        ivTeacherProfile = findViewById(R.id.ivTeacherProfile); // LINKED THIS
+        ivTeacherProfile = findViewById(R.id.ivTeacherProfile);
 
         client = new OkHttpClient();
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
@@ -133,7 +119,6 @@ public class DashboardActivity extends AppCompatActivity {
         rvClasses = findViewById(R.id.rvClasses);
         rvClasses.setLayoutManager(new LinearLayoutManager(this));
         classList = new ArrayList<>();
-        // FIX: Passed "this" context so the adapter can use Glide and Clicks
         classAdapter = new ClassAdapter(this, classList);
         rvClasses.setAdapter(classAdapter);
 
@@ -144,69 +129,27 @@ public class DashboardActivity extends AppCompatActivity {
             int id = item.getItemId();
             if (id == R.id.nav_dashboard) {
                 drawerLayout.closeDrawer(GravityCompat.START);
-            } else {
+            }
+            else if (id == R.id.nav_analytics) {
+                drawerLayout.closeDrawer(GravityCompat.START);
+                Intent intent = new Intent(DashboardActivity.this, TeacherAnalyticsActivity.class);
+                startActivity(intent);
+            }
+            else {
                 Toast.makeText(this, item.getTitle() + " clicked", Toast.LENGTH_SHORT).show();
                 drawerLayout.closeDrawer(GravityCompat.START);
             }
             return true;
         });
 
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // This fires every time the user comes back to the app.
+        // If their token expired while the app was in the background, this will catch it!
         fetchClasses();
-
-        // Initialize the inactivity timer
-        inactivityHandler = new Handler(Looper.getMainLooper());
-        inactivityRunnable = () -> showTimeoutDialog();
-        startInactivityTimer();
-    }
-
-    // --- INACTIVITY TIMER LOGIC ---
-    @Override
-    public void onUserInteraction() {
-        super.onUserInteraction();
-        resetInactivityTimer(); // Resets the clock every time the user touches the screen
-    }
-
-    private void startInactivityTimer() {
-        inactivityHandler.postDelayed(inactivityRunnable, INACTIVITY_TIMEOUT);
-    }
-
-    private void resetInactivityTimer() {
-        inactivityHandler.removeCallbacks(inactivityRunnable);
-        startInactivityTimer();
-    }
-
-    private void showTimeoutDialog() {
-        // Clear session data immediately
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.remove("access_token");
-        editor.putLong("session_expiry", 0);
-        editor.apply();
-
-        // Create and show custom dialog
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_timeout);
-        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        dialog.setCancelable(false); // Forces them to click the button
-
-        Button btnReturnLogin = dialog.findViewById(R.id.btnReturnLogin);
-        btnReturnLogin.setOnClickListener(v -> {
-            dialog.dismiss();
-            Intent intent = new Intent(DashboardActivity.this, MainActivity.class);
-            startActivity(intent);
-            finish();
-        });
-
-        dialog.show();
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        // Prevent memory leaks when leaving the activity
-        if (inactivityHandler != null) {
-            inactivityHandler.removeCallbacks(inactivityRunnable);
-        }
     }
 
     // 1. Fetch Classes assigned to Teacher
@@ -214,7 +157,10 @@ public class DashboardActivity extends AppCompatActivity {
         String teacherId = prefs.getString("teacher_id", "");
         String accessToken = prefs.getString("access_token", "");
 
-        if (teacherId.isEmpty() || accessToken.isEmpty()) return;
+        if (teacherId.isEmpty() || accessToken.isEmpty()) {
+            showTimeoutDialog(); // Calls the method inherited from BaseActivity
+            return;
+        }
 
         String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=*";
 
@@ -261,6 +207,11 @@ public class DashboardActivity extends AppCompatActivity {
 
                     } catch (Exception e) {
                         Log.e("CAREBUDDY_DASH", "JSON Parsing Error", e);
+                    }
+                } else {
+                    Log.e("CAREBUDDY_DASH", "Supabase Error: " + response.code());
+                    if (response.code() == 401 || response.code() == 403) {
+                        runOnUiThread(() -> showTimeoutDialog()); // Calls method from BaseActivity
                     }
                 }
             }
@@ -414,7 +365,7 @@ public class DashboardActivity extends AppCompatActivity {
                             // Update Top Dashboard Card
                             ProgressBar pbOverallProgress = findViewById(R.id.pbOverallProgress);
                             TextView tvOverallPercentage = findViewById(R.id.tvOverallPercentage);
-                            TextView tvClassesCompleted = findViewById(R.id.tvClassesCompleted); // The ID we added earlier
+                            TextView tvClassesCompleted = findViewById(R.id.tvClassesCompleted);
 
                             pbOverallProgress.setProgress(finalOverallProgress);
                             tvOverallPercentage.setText(finalOverallProgress + "%");

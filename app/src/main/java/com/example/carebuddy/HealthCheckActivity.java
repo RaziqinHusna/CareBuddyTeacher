@@ -59,7 +59,7 @@ import org.tensorflow.lite.support.image.TensorImage;
 import org.tensorflow.lite.support.image.ops.ResizeOp;
 import java.nio.MappedByteBuffer;
 
-public class HealthCheckActivity extends AppCompatActivity {
+public class HealthCheckActivity extends BaseActivity {
 
     private ImageView ivHCBack, ivHCProfilePhoto;
     private TextView tvHCName, tvHCMyKid, tvHCHealthIssue, tvHCParent1Details, tvHCParent2Details;
@@ -618,7 +618,9 @@ public class HealthCheckActivity extends AppCompatActivity {
         });
 
         btnViewAnalytics.setOnClickListener(v -> {
-            Toast.makeText(this, "Analytics Dashboard coming soon!", Toast.LENGTH_SHORT).show();
+            Intent intent = new Intent(HealthCheckActivity.this, StudentAnalyticsActivity.class);
+            intent.putExtra("STUDENT_ID", studentId);
+            startActivity(intent);
         });
 
         btnFluCheck.setOnClickListener(v -> {
