@@ -44,7 +44,7 @@ public class MainActivity extends AppCompatActivity {
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
         long sessionExpiry = prefs.getLong("session_expiry", 0);
 
-        // 1. Check if the 2-hour session is still valid
+        // session check for auto-login
         if (System.currentTimeMillis() < sessionExpiry) {
             goToDashboard();
             return;
@@ -60,7 +60,7 @@ public class MainActivity extends AppCompatActivity {
         client = new OkHttpClient();
         executorService = Executors.newSingleThreadExecutor();
 
-        // 2. Load saved email if "Remember Me" was previously checked
+        // load saved email if Remember Me was previously checked
         String savedEmail = prefs.getString("saved_email", "");
         if (!savedEmail.isEmpty()) {
             etEmail.setText(savedEmail);
@@ -79,6 +79,7 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    // handles authentication request to Supabase
     private void loginTeacher(String email, String password) {
         btnLogin.setEnabled(false);
         btnLogin.setText("Signing In...");
@@ -119,6 +120,8 @@ public class MainActivity extends AppCompatActivity {
                                     JSONObject jsonResponse = new JSONObject(responseData);
                                     JSONObject user = jsonResponse.optJSONObject("user");
                                     JSONObject metadata = user != null ? user.optJSONObject("user_metadata") : null;
+
+                                    // role gate to verify teacher role from Supabase metadata
                                     String role = metadata != null ? metadata.optString("role", "none") : "none";
 
                                     if ("teacher".equals(role)) {
@@ -133,11 +136,11 @@ public class MainActivity extends AppCompatActivity {
                                         editor.putString("teacher_id", teacherId);
                                         editor.putString("teacher_avatar", avatarUrl);
 
-                                        // 3. Enforce a strict 2-hour session (7,200,000 milliseconds)
-                                        long expiryTime = System.currentTimeMillis() + (2L * 60 * 60 * 1000);
+                                        // enforced 1-hour session
+                                        long expiryTime = System.currentTimeMillis() + (1L * 60 * 60 * 1000);
                                         editor.putLong("session_expiry", expiryTime);
 
-                                        // 4. Remember email logic instead of session logic
+                                        // remember me : email logic for faster daily login
                                         if (cbRememberMe.isChecked()) {
                                             editor.putString("saved_email", email);
                                         } else {

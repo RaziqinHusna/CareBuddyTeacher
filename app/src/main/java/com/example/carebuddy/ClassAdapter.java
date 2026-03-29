@@ -38,54 +38,51 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
 
         holder.tvClassName.setText(currentClass.getName());
 
-        // Set the description from the database
+        // set class description or fallback text
         if (currentClass.getDescription() != null && !currentClass.getDescription().isEmpty()) {
             holder.tvClassDescription.setText(currentClass.getDescription());
         } else {
             holder.tvClassDescription.setText("No description available");
         }
 
+        // load class icon using Glide
         if (currentClass.getImageUrl() != null && !currentClass.getImageUrl().isEmpty()) {
-            Glide.with(context)
-                    .load(currentClass.getImageUrl())
-                    .circleCrop()
-                    .into(holder.ivClassIcon);
+            Glide.with(context).load(currentClass.getImageUrl()).circleCrop().into(holder.ivClassIcon);
         } else {
             holder.ivClassIcon.setImageResource(android.R.drawable.btn_star_big_on);
         }
 
-        // --- DYNAMIC PROGRESS LOGIC ---
         int progressPercent = currentClass.getProgressPercentage();
         int pending = currentClass.getPendingStudents();
 
         holder.pbClassProgress.setVisibility(View.VISIBLE);
         holder.tvProgressPercentage.setVisibility(View.VISIBLE);
-
         holder.pbClassProgress.setProgress(progressPercent);
         holder.tvProgressPercentage.setText(progressPercent + "%");
 
-        // DYNAMIC COLOR CODING FOR PROGRESS BAR
+        // [SCRIPT HIGHLIGHT] dynamic color coding for progress visual cues
         int colorInt;
         if (progressPercent < 33) {
-            colorInt = Color.parseColor("#d1544e"); // Red
+            colorInt = Color.parseColor("#d1544e"); // Red: High urgency
         } else if (progressPercent <= 66) {
-            colorInt = Color.parseColor("#E67E22"); // Orange
+            colorInt = Color.parseColor("#E67E22"); // Orange: In progress
         } else {
-            colorInt = Color.parseColor("#27AE60"); // Green
+            colorInt = Color.parseColor("#27AE60"); // Green: Near completion
         }
 
         holder.pbClassProgress.setProgressTintList(ColorStateList.valueOf(colorInt));
         holder.tvProgressPercentage.setTextColor(colorInt);
 
-        // --- PENDING STUDENTS LOGIC ---
+        // conditional UI: display pending count or completion checkmark
         if (pending > 0) {
             holder.tvPendingRecords.setText(pending + " student health records pending");
-            holder.tvPendingRecords.setTextColor(Color.parseColor("#d1544e")); // Red
+            holder.tvPendingRecords.setTextColor(Color.parseColor("#d1544e"));
         } else {
             holder.tvPendingRecords.setText("All health records completed! ✅");
-            holder.tvPendingRecords.setTextColor(Color.parseColor("#2E7D32")); // Green
+            holder.tvPendingRecords.setTextColor(Color.parseColor("#2E7D32"));
         }
 
+        // click listener to view specific student list
         holder.itemView.setOnClickListener(v -> {
             Intent intent = new Intent(context, StudentListActivity.class);
             intent.putExtra("CLASS_ID", currentClass.getId());
@@ -100,12 +97,9 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
     }
 
     public static class ClassViewHolder extends RecyclerView.ViewHolder {
-        TextView tvClassName;
-        TextView tvClassDescription; // Added
+        TextView tvClassName, tvClassDescription, tvProgressPercentage, tvPendingRecords;
         ImageView ivClassIcon;
-        TextView tvProgressPercentage;
         ProgressBar pbClassProgress;
-        TextView tvPendingRecords; // Added
 
         public ClassViewHolder(@NonNull View itemView) {
             super(itemView);

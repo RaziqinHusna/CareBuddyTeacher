@@ -2,7 +2,7 @@ package com.example.carebuddy;
 
 public class StudentModel {
     private String id;
-    private String fullName; // Changed from name
+    private String fullName;
     private String imageUrl;
     private boolean isPresentToday = false;
     private boolean hasScalp = false;
@@ -16,7 +16,7 @@ public class StudentModel {
     }
 
     public String getId() { return id; }
-    public String getFullName() { return fullName; } // Updated getter
+    public String getFullName() { return fullName; }
     public String getImageUrl() { return imageUrl; }
     public boolean isPresentToday() { return isPresentToday; }
     public void setPresentToday(boolean presentToday) { isPresentToday = presentToday; }

@@ -37,11 +37,11 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
 
         holder.tvStudentName.setText(student.getFullName());
 
-        // --- NEW: DYNAMIC STATUS UI UPDATES ---
+        // DYNAMIC STATUS UI UPDATES
         int colorGreen = Color.parseColor("#2E7D32");
         int colorRed = Color.parseColor("#C62828");
 
-        // 1. Attendance
+        // Attendance
         if (student.isPresentToday()) {
             holder.tvStatusAttendance.setText("✅ Today's Attendance");
             holder.tvStatusAttendance.setTextColor(colorGreen);
@@ -50,7 +50,7 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
             holder.tvStatusAttendance.setTextColor(colorRed);
         }
 
-        // 2. Visual Check (Requires BOTH Scalp and Skin)
+        // Visual Check (Requires Scalp and Skin)
         boolean hasVisual = student.hasScalp() && student.hasSkin();
         if (hasVisual) {
             holder.tvStatusVisual.setText("✅ Visual Symptom Check");
@@ -60,7 +60,7 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
             holder.tvStatusVisual.setTextColor(colorRed);
         }
 
-        // 3. Non-Visual Check (Requires Flu)
+        // Non-Visual Check (Requires Flu)
         if (student.hasFlu()) {
             holder.tvStatusNonVisual.setText("✅ Non-Visual Symptom Check");
             holder.tvStatusNonVisual.setTextColor(colorGreen);
@@ -97,7 +97,6 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
         TextView tvStudentName;
         ImageView ivStudentPhoto;
 
-        // --- ADDED THE TEXTVIEWS HERE ---
         TextView tvStatusAttendance;
         TextView tvStatusVisual;
         TextView tvStatusNonVisual;

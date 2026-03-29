@@ -3,13 +3,13 @@ package com.example.carebuddy;
 public class ClassModel {
     private String id;
     private String name;
-    private String description; // Added
+    private String description;
     private String imageUrl;
 
-    // We add setters for these because DashboardActivity calculates them after the model is created
+    // fields calculated by DashboardActivity during runtime
     private int studentCount;
     private int progressPercentage;
-    private int pendingStudents; // Added
+    private int pendingStudents;
 
     public ClassModel(String id, String name, String description, String imageUrl, int studentCount, int progressPercentage, int pendingStudents) {
         this.id = id;
@@ -21,6 +21,7 @@ public class ClassModel {
         this.pendingStudents = pendingStudents;
     }
 
+    // getters and setters
     public String getId() { return id; }
     public String getName() { return name; }
     public String getDescription() { return description; }

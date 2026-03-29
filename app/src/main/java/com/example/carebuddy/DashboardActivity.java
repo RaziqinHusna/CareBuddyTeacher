@@ -43,7 +43,6 @@ public class DashboardActivity extends BaseActivity {
     private TextView btnSignOut;
     private ImageView ivTeacherProfile;
 
-    // RECYCLER VIEW VARIABLES
     private RecyclerView rvClasses;
     private ClassAdapter classAdapter;
     private List<ClassModel> classList;
@@ -69,53 +68,19 @@ public class DashboardActivity extends BaseActivity {
         client = new OkHttpClient();
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
 
-        // SET TEACHER NAME
+        // UI header setup
         String teacherName = prefs.getString("teacher_name", "Teacher");
         tvWelcomeName.setText("Welcome, Teacher " + teacherName + "!");
 
-        // LOAD TEACHER PROFILE PICTURE WITH GLIDE
         String avatarUrl = prefs.getString("teacher_avatar", "");
         if (!avatarUrl.isEmpty()) {
-            Glide.with(this)
-                    .load(avatarUrl)
-                    .circleCrop()
-                    .into(ivTeacherProfile);
+            Glide.with(this).load(avatarUrl).circleCrop().into(ivTeacherProfile);
         }
 
-        TextView tvWeekRange = findViewById(R.id.tvWeekRange);
-        TextView tvViewRequirementsToggle = findViewById(R.id.tvViewRequirementsToggle);
-        LinearLayout layoutRequirementsDropdown = findViewById(R.id.layoutRequirementsDropdown);
+        setupWeekRange();
+        setupRequirementsToggle();
 
-        // 1. Calculate Current Week (Sunday to Saturday) safely
-        Calendar calendar = Calendar.getInstance();
-        calendar.setFirstDayOfWeek(Calendar.SUNDAY);
-
-        // Find how many days to subtract to get back to Sunday
-        int currentDay = calendar.get(Calendar.DAY_OF_WEEK);
-        calendar.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - currentDay);
-
-        SimpleDateFormat monthDayFormat = new SimpleDateFormat("MMMM d", Locale.getDefault());
-        String startOfWeek = monthDayFormat.format(calendar.getTime());
-
-        // Add 6 days to get to Saturday of the same week
-        calendar.add(Calendar.DAY_OF_YEAR, 6);
-        SimpleDateFormat fullDateFormat = new SimpleDateFormat("MMMM d, yyyy", Locale.getDefault());
-        String endOfWeek = fullDateFormat.format(calendar.getTime());
-
-        tvWeekRange.setText("Week of\n" + startOfWeek + " - " + endOfWeek);
-
-        // 2. Handle Dropdown Toggle
-        tvViewRequirementsToggle.setOnClickListener(v -> {
-            if (layoutRequirementsDropdown.getVisibility() == View.GONE) {
-                layoutRequirementsDropdown.setVisibility(View.VISIBLE);
-                tvViewRequirementsToggle.setText("ⓘ Hide Requirements   ▲");
-            } else {
-                layoutRequirementsDropdown.setVisibility(View.GONE);
-                tvViewRequirementsToggle.setText("ⓘ View Requirements   ▼");
-            }
-        });
-
-        // SETUP RECYCLER VIEW
+        // dynamic class list setup based on assigned teacher ID
         rvClasses = findViewById(R.id.rvClasses);
         rvClasses.setLayoutManager(new LinearLayoutManager(this));
         classList = new ArrayList<>();
@@ -125,56 +90,79 @@ public class DashboardActivity extends BaseActivity {
         ivMenuToggle.setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
         btnSignOut.setOnClickListener(v -> signOutUser());
 
+        setupNavigationDrawer();
+    }
+
+    // calculates current week range for the dashboard display
+    private void setupWeekRange() {
+        TextView tvWeekRange = findViewById(R.id.tvWeekRange);
+        Calendar calendar = Calendar.getInstance();
+        calendar.setFirstDayOfWeek(Calendar.SUNDAY);
+        int currentDay = calendar.get(Calendar.DAY_OF_WEEK);
+        calendar.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - currentDay);
+
+        SimpleDateFormat monthDayFormat = new SimpleDateFormat("MMMM d", Locale.getDefault());
+        String startOfWeek = monthDayFormat.format(calendar.getTime());
+
+        calendar.add(Calendar.DAY_OF_YEAR, 6);
+        SimpleDateFormat fullDateFormat = new SimpleDateFormat("MMMM d, yyyy", Locale.getDefault());
+        String endOfWeek = fullDateFormat.format(calendar.getTime());
+
+        tvWeekRange.setText("Week of\n" + startOfWeek + " - " + endOfWeek);
+    }
+
+    // expandable requirements guide
+    private void setupRequirementsToggle() {
+        TextView tvViewRequirementsToggle = findViewById(R.id.tvViewRequirementsToggle);
+        LinearLayout layoutRequirementsDropdown = findViewById(R.id.layoutRequirementsDropdown);
+
+        tvViewRequirementsToggle.setOnClickListener(v -> {
+            if (layoutRequirementsDropdown.getVisibility() == View.GONE) {
+                layoutRequirementsDropdown.setVisibility(View.VISIBLE);
+                tvViewRequirementsToggle.setText("ⓘ Hide Requirements   ▲");
+            } else {
+                layoutRequirementsDropdown.setVisibility(View.GONE);
+                tvViewRequirementsToggle.setText("ⓘ View Requirements   ▼");
+            }
+        });
+    }
+
+    private void setupNavigationDrawer() {
         navigationView.setNavigationItemSelectedListener(item -> {
             int id = item.getItemId();
             if (id == R.id.nav_dashboard) {
                 drawerLayout.closeDrawer(GravityCompat.START);
-            }
-            else if (id == R.id.nav_analytics) {
+            } else if (id == R.id.nav_analytics) {
                 drawerLayout.closeDrawer(GravityCompat.START);
-                Intent intent = new Intent(DashboardActivity.this, TeacherAnalyticsActivity.class);
-                startActivity(intent);
-            }
-            else {
-                Toast.makeText(this, item.getTitle() + " clicked", Toast.LENGTH_SHORT).show();
-                drawerLayout.closeDrawer(GravityCompat.START);
+                startActivity(new Intent(DashboardActivity.this, TeacherAnalyticsActivity.class));
             }
             return true;
         });
-
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        // This fires every time the user comes back to the app.
-        // If their token expired while the app was in the background, this will catch it!
+        // background protection to re-verify session on resume
         fetchClasses();
     }
 
-    // 1. Fetch Classes assigned to Teacher
+    // fetching classes assigned to teacher
     private void fetchClasses() {
         String teacherId = prefs.getString("teacher_id", "");
         String accessToken = prefs.getString("access_token", "");
 
         if (teacherId.isEmpty() || accessToken.isEmpty()) {
-            showTimeoutDialog(); // Calls the method inherited from BaseActivity
+            showTimeoutDialog();
             return;
         }
 
         String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=*";
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {
-                Log.e("CAREBUDDY_DASH", "Network error fetching classes", e);
-            }
+            public void onFailure(Call call, IOException e) {}
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
@@ -182,52 +170,29 @@ public class DashboardActivity extends BaseActivity {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
                         classList.clear();
-
                         StringBuilder classIdsBuilder = new StringBuilder();
 
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject classObj = jsonArray.getJSONObject(i);
                             String id = classObj.optString("id");
-                            String name = classObj.optString("name", "Unnamed Class");
-                            String imageUrl = classObj.optString("image_url", "");
-                            String desc = classObj.optString("description", "Tap to view students");
-
-                            classList.add(new ClassModel(id, name, desc, imageUrl, 0, 0, 0));
-
+                            classList.add(new ClassModel(id, classObj.optString("name", "Unnamed Class"), classObj.optString("description", "Tap to view students"), classObj.optString("image_url", ""), 0, 0, 0));
                             classIdsBuilder.append(id);
                             if (i < jsonArray.length() - 1) classIdsBuilder.append(",");
                         }
-
-                        // Start Step 2: Fetch students for these classes
-                        if (classList.size() > 0) {
-                            fetchStudentsForDashboard(classIdsBuilder.toString());
-                        } else {
-                            runOnUiThread(() -> classAdapter.notifyDataSetChanged());
-                        }
-
-                    } catch (Exception e) {
-                        Log.e("CAREBUDDY_DASH", "JSON Parsing Error", e);
-                    }
-                } else {
-                    Log.e("CAREBUDDY_DASH", "Supabase Error: " + response.code());
-                    if (response.code() == 401 || response.code() == 403) {
-                        runOnUiThread(() -> showTimeoutDialog()); // Calls method from BaseActivity
-                    }
+                        if (classList.size() > 0) fetchStudentsForDashboard(classIdsBuilder.toString());
+                    } catch (Exception e) { e.printStackTrace(); }
+                } else if (response.code() == 401 || response.code() == 403) {
+                    runOnUiThread(() -> showTimeoutDialog());
                 }
             }
         });
     }
 
-    // 2. Fetch Students inside those classes
+    // fetch students for class
     private void fetchStudentsForDashboard(String classIds) {
         String accessToken = prefs.getString("access_token", "");
         String url = SUPABASE_URL + "/rest/v1/student?class_id=in.(" + classIds + ")&select=id,class_id";
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
@@ -238,8 +203,6 @@ public class DashboardActivity extends BaseActivity {
                 if (response.isSuccessful()) {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
-
-                        // Map Class ID -> List of Student IDs
                         java.util.HashMap<String, List<String>> classToStudentsMap = new java.util.HashMap<>();
                         StringBuilder studentIdsBuilder = new StringBuilder();
 
@@ -247,32 +210,20 @@ public class DashboardActivity extends BaseActivity {
                             JSONObject studentObj = jsonArray.getJSONObject(i);
                             String studentId = studentObj.optString("id");
                             String classId = studentObj.optString("class_id");
-
                             classToStudentsMap.putIfAbsent(classId, new ArrayList<>());
                             classToStudentsMap.get(classId).add(studentId);
-
                             studentIdsBuilder.append(studentId);
                             if (i < jsonArray.length() - 1) studentIdsBuilder.append(",");
                         }
-
-                        // Start Step 3: Fetch health records for these students
-                        if (studentIdsBuilder.length() > 0) {
-                            fetchHealthRecordsForDashboard(studentIdsBuilder.toString(), classToStudentsMap);
-                        } else {
-                            runOnUiThread(() -> classAdapter.notifyDataSetChanged());
-                        }
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
+                        if (studentIdsBuilder.length() > 0) fetchHealthRecordsForDashboard(studentIdsBuilder.toString(), classToStudentsMap);
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
     }
 
-    // 3. Fetch Records and Do the Math!
+    // health check overview: calculation (1 student = 3 tasks)
     private void fetchHealthRecordsForDashboard(String studentIds, java.util.HashMap<String, List<String>> classToStudentsMap) {
-        // Calculate the start of this week (Sunday)
         Calendar cal = Calendar.getInstance();
         cal.setFirstDayOfWeek(Calendar.SUNDAY);
         int currentDay = cal.get(Calendar.DAY_OF_WEEK);
@@ -280,15 +231,9 @@ public class DashboardActivity extends BaseActivity {
         String startOfWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
 
         String accessToken = prefs.getString("access_token", "");
-        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
-
         String url = SUPABASE_URL + "/rest/v1/health_records?student_id=in.(" + studentIds + ")&created_at=gte." + startOfWeekDate + "&select=student_id,type";
 
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + validAuthToken)
-                .build();
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
@@ -299,30 +244,23 @@ public class DashboardActivity extends BaseActivity {
                 if (response.isSuccessful()) {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
-
-                        // Map Student ID -> Set of completed checks ("SCALP", "SKIN", "FLU")
                         java.util.HashMap<String, java.util.HashSet<String>> studentToChecksMap = new java.util.HashMap<>();
 
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject record = jsonArray.getJSONObject(i);
-                            String sId = record.optString("student_id");
-                            String type = record.optString("type");
-
-                            studentToChecksMap.putIfAbsent(sId, new java.util.HashSet<>());
-                            studentToChecksMap.get(sId).add(type);
+                            studentToChecksMap.putIfAbsent(record.optString("student_id"), new java.util.HashSet<>());
+                            studentToChecksMap.get(record.optString("student_id")).add(record.optString("type"));
                         }
 
-                        // --- THE MATHEMATICS ---
                         int totalPossibleChecksOverall = 0;
                         int totalCompletedChecksOverall = 0;
                         int fullyCompletedClasses = 0;
 
                         for (ClassModel classModel : classList) {
                             List<String> studentsInThisClass = classToStudentsMap.get(classModel.getId());
-
                             if (studentsInThisClass != null && !studentsInThisClass.isEmpty()) {
                                 int totalStudentsInClass = studentsInThisClass.size();
-                                int possibleChecksForClass = totalStudentsInClass * 3; // Scalp, Skin, Flu
+                                int possibleChecksForClass = totalStudentsInClass * 3;
                                 int completedChecksForClass = 0;
                                 int fullyCheckedStudents = 0;
 
@@ -330,51 +268,28 @@ public class DashboardActivity extends BaseActivity {
                                     java.util.HashSet<String> checksDone = studentToChecksMap.get(sId);
                                     if (checksDone != null) {
                                         completedChecksForClass += checksDone.size();
-                                        if (checksDone.size() == 3) {
-                                            fullyCheckedStudents++;
-                                        }
+                                        if (checksDone.size() == 3) fullyCheckedStudents++;
                                     }
                                 }
 
-                                // Update individual class metrics
-                                int classProgress = (int) (((float) completedChecksForClass / possibleChecksForClass) * 100);
-                                int pendingStudents = totalStudentsInClass - fullyCheckedStudents;
-
-                                classModel.setProgressPercentage(classProgress);
-                                classModel.setPendingStudents(pendingStudents);
-
-                                // Add to overall totals
+                                classModel.setProgressPercentage((int) (((float) completedChecksForClass / possibleChecksForClass) * 100));
+                                classModel.setPendingStudents(totalStudentsInClass - fullyCheckedStudents);
                                 totalPossibleChecksOverall += possibleChecksForClass;
                                 totalCompletedChecksOverall += completedChecksForClass;
-
-                                if (pendingStudents == 0) fullyCompletedClasses++;
+                                if (totalStudentsInClass - fullyCheckedStudents == 0) fullyCompletedClasses++;
                             }
                         }
 
-                        // Calculate overall percentage
-                        int finalOverallProgress = (totalPossibleChecksOverall == 0) ? 0 :
-                                (int) (((float) totalCompletedChecksOverall / totalPossibleChecksOverall) * 100);
-
+                        int finalOverallProgress = (totalPossibleChecksOverall == 0) ? 0 : (int) (((float) totalCompletedChecksOverall / totalPossibleChecksOverall) * 100);
                         int finalCompletedClasses = fullyCompletedClasses;
-                        int totalClasses = classList.size();
 
-                        // --- UPDATE THE UI ---
                         runOnUiThread(() -> {
                             classAdapter.notifyDataSetChanged();
-
-                            // Update Top Dashboard Card
-                            ProgressBar pbOverallProgress = findViewById(R.id.pbOverallProgress);
-                            TextView tvOverallPercentage = findViewById(R.id.tvOverallPercentage);
-                            TextView tvClassesCompleted = findViewById(R.id.tvClassesCompleted);
-
-                            pbOverallProgress.setProgress(finalOverallProgress);
-                            tvOverallPercentage.setText(finalOverallProgress + "%");
-                            tvClassesCompleted.setText(finalCompletedClasses + "/" + totalClasses + " Class Completed");
+                            ((ProgressBar) findViewById(R.id.pbOverallProgress)).setProgress(finalOverallProgress);
+                            ((TextView) findViewById(R.id.tvOverallPercentage)).setText(finalOverallProgress + "%");
+                            ((TextView) findViewById(R.id.tvClassesCompleted)).setText(finalCompletedClasses + "/" + classList.size() + " Class Completed");
                         });
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
@@ -384,9 +299,8 @@ public class DashboardActivity extends BaseActivity {
         SharedPreferences.Editor editor = prefs.edit();
         editor.clear();
         editor.apply();
-
-        Toast.makeText(this, "Signed out successfully", Toast.LENGTH_SHORT).show();
         Intent intent = new Intent(DashboardActivity.this, MainActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
         finish();
     }

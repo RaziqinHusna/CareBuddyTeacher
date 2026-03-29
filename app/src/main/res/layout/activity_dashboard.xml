@@ -292,7 +292,11 @@
             app:headerLayout="@layout/nav_header"
             app:menu="@menu/sidebar_menu"
             app:itemTextColor="#714320"
-            app:itemIconTint="#d1544e"/>
+            app:itemIconTint="#d1544e"
+            app:itemBackground="@drawable/nav_item_background"
+            app:itemShapeAppearanceOverlay="@style/ShapeAppearance.MaterialComponents.SmallComponent"
+            app:itemShapeInsetStart="8dp"
+            app:itemShapeInsetEnd="8dp"/>
 
         <View
             android:layout_width="match_parent"

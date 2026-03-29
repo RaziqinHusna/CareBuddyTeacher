@@ -42,8 +42,7 @@ public class AttendanceActivity extends BaseActivity {
     private AttendanceAdapter adapter;
     private List<AttendanceStudentModel> studentList;
 
-    private String classId;
-    private String className;
+    private String classId, className;
     private OkHttpClient client;
     private SharedPreferences prefs;
 
@@ -65,10 +64,10 @@ public class AttendanceActivity extends BaseActivity {
 
         if (className != null) tvAttClassName.setText(className);
 
-        // 1. Handle UI Back Button Click
+        // Back button
         ivAttBack.setOnClickListener(v -> checkUnsavedChangesAndExit());
 
-        // 2. Handle Physical Phone Back Button/Swipe
+        // Physical back button/swipe handling to prevent data loss
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -89,11 +88,9 @@ public class AttendanceActivity extends BaseActivity {
         btnSubmitAttendance.setOnClickListener(v -> submitAttendanceData());
     }
 
-    // --- NEW LOGIC: Check for changes before leaving ---
+    // verification check before leaving the activity
     private void checkUnsavedChangesAndExit() {
         boolean hasChanges = false;
-
-        // Look through the list. If any student is NOT "None", they made a change.
         if (adapter != null && adapter.getStudentList() != null) {
             for (AttendanceStudentModel student : adapter.getStudentList()) {
                 if (student.getStatus() != null && !student.getStatus().equals("None")) {
@@ -103,11 +100,8 @@ public class AttendanceActivity extends BaseActivity {
             }
         }
 
-        if (hasChanges) {
-            showUnsavedWarningDialog();
-        } else {
-            finish(); // No changes made, safe to just leave
-        }
+        if (hasChanges) showUnsavedWarningDialog();
+        else finish();
     }
 
     private void showUnsavedWarningDialog() {
@@ -115,22 +109,18 @@ public class AttendanceActivity extends BaseActivity {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_unsaved_warning);
         dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-
         dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
 
-        Button btnCancel = dialog.findViewById(R.id.btnCancelExit);
-        Button btnConfirm = dialog.findViewById(R.id.btnConfirmExit);
-
-        btnCancel.setOnClickListener(v -> dialog.dismiss()); // Go back to editing
-
-        btnConfirm.setOnClickListener(v -> {
+        dialog.findViewById(R.id.btnCancelExit).setOnClickListener(v -> dialog.dismiss());
+        dialog.findViewById(R.id.btnConfirmExit).setOnClickListener(v -> {
             dialog.dismiss();
-            finish(); // Force exit
+            finish();
         });
 
         dialog.show();
     }
 
+    // pulls the student roster for the class
     private void fetchStudentsForAttendance() {
         if (classId == null) return;
         String accessToken = prefs.getString("access_token", "");
@@ -152,27 +142,19 @@ public class AttendanceActivity extends BaseActivity {
                         studentList.clear();
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject obj = jsonArray.getJSONObject(i);
-                            String id = obj.optString("id");
-                            String fullName = obj.optString("full_name", "Unknown");
-                            String imageUrl = obj.optString("image_url", "");
-                            studentList.add(new AttendanceStudentModel(id, fullName, imageUrl));
+                            studentList.add(new AttendanceStudentModel(obj.optString("id"), obj.optString("full_name", "Unknown"), obj.optString("image_url", "")));
                         }
-
-                        // Once students are loaded, check if attendance was already taken today!
                         fetchExistingAttendance();
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
     }
 
+    // pre-populates the list if attendance was already recorded today
     private void fetchExistingAttendance() {
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
         String accessToken = prefs.getString("access_token", "");
-
         String url = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate + "&select=*";
 
         Request request = new Request.Builder()
@@ -184,7 +166,6 @@ public class AttendanceActivity extends BaseActivity {
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                // If it fails, just show the blank student list
                 runOnUiThread(() -> adapter.notifyDataSetChanged());
             }
 
@@ -193,38 +174,29 @@ public class AttendanceActivity extends BaseActivity {
                 if (response.isSuccessful()) {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
-
-                        // Loop through saved records and match them to our students
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject record = jsonArray.getJSONObject(i);
-                            String studentId = record.optString("student_id");
-                            String status = record.optString("status", "None");
-                            String remarks = record.optString("remarks", "");
-
                             for (AttendanceStudentModel student : studentList) {
-                                if (student.getId().equals(studentId)) {
-                                    student.setStatus(status);
-                                    student.setRemarks(remarks);
+                                if (student.getId().equals(record.optString("student_id"))) {
+                                    student.setStatus(record.optString("status", "None"));
+                                    student.setRemarks(record.optString("remarks", ""));
                                     break;
                                 }
                             }
                         }
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
-                // Update the UI so the adapter selects the correct radio buttons
                 runOnUiThread(() -> adapter.notifyDataSetChanged());
             }
         });
     }
 
+    // Delete-then-Insert pattern
     private void submitAttendanceData() {
         List<AttendanceStudentModel> finalData = adapter.getStudentList();
-
         for (AttendanceStudentModel student : finalData) {
             if (student.getStatus() == null || student.getStatus().equals("None")) {
-                Toast.makeText(this, "Please mark attendance for all students!", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Please mark all students!", Toast.LENGTH_LONG).show();
                 return;
             }
         }
@@ -235,38 +207,32 @@ public class AttendanceActivity extends BaseActivity {
         });
 
         String accessToken = prefs.getString("access_token", "");
-        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
-        // STEP 1: Delete any existing attendance records for TODAY to prevent duplicate rows
+        // Delete existing records for today
         String deleteUrl = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate;
-
         Request deleteRequest = new Request.Builder()
                 .url(deleteUrl)
                 .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + validAuthToken)
-                .delete() // Send a DELETE request
+                .addHeader("Authorization", "Bearer " + accessToken)
+                .delete()
                 .build();
 
         client.newCall(deleteRequest).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                runOnUiThread(() -> {
-                    Toast.makeText(AttendanceActivity.this, "Network Error!", Toast.LENGTH_SHORT).show();
-                    btnSubmitAttendance.setEnabled(true);
-                    btnSubmitAttendance.setText("Save Attendance");
-                });
+                runOnUiThread(() -> resetButton());
             }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                // STEP 2: Now that the old data is cleared, insert the updated data
-                insertUpdatedAttendance(finalData, validAuthToken);
+                // STEP 2: Batch insert new clean records
+                insertUpdatedAttendance(finalData, accessToken);
             }
         });
     }
 
-    private void insertUpdatedAttendance(List<AttendanceStudentModel> finalData, String validAuthToken) {
+    private void insertUpdatedAttendance(List<AttendanceStudentModel> finalData, String accessToken) {
         JSONArray payloadArray = new JSONArray();
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
@@ -277,35 +243,24 @@ public class AttendanceActivity extends BaseActivity {
                 record.put("student_id", student.getId());
                 record.put("status", student.getStatus());
                 record.put("remarks", student.getRemarks());
-                record.put("date", todayDate); // Make sure date is explicitly sent
-
+                record.put("date", todayDate);
                 payloadArray.put(record);
             }
-        } catch (Exception e) {
-            return;
-        }
+        } catch (Exception e) { return; }
 
-        MediaType JSON = MediaType.parse("application/json; charset=utf-8");
-        RequestBody body = RequestBody.create(payloadArray.toString(), JSON);
-        String insertUrl = SUPABASE_URL + "/rest/v1/attendance";
-
+        RequestBody body = RequestBody.create(payloadArray.toString(), MediaType.parse("application/json; charset=utf-8"));
         Request request = new Request.Builder()
-                .url(insertUrl)
+                .url(SUPABASE_URL + "/rest/v1/attendance")
                 .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + validAuthToken)
+                .addHeader("Authorization", "Bearer " + accessToken)
                 .addHeader("Content-Type", "application/json")
-                .addHeader("Prefer", "return=minimal")
                 .post(body)
                 .build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                runOnUiThread(() -> {
-                    Toast.makeText(AttendanceActivity.this, "Save Failed!", Toast.LENGTH_SHORT).show();
-                    btnSubmitAttendance.setEnabled(true);
-                    btnSubmitAttendance.setText("Save Attendance");
-                });
+                runOnUiThread(() -> resetButton());
             }
 
             @Override
@@ -315,12 +270,16 @@ public class AttendanceActivity extends BaseActivity {
                         Toast.makeText(AttendanceActivity.this, "Attendance Saved! ✅", Toast.LENGTH_LONG).show();
                         finish();
                     } else {
-                        Toast.makeText(AttendanceActivity.this, "Database Error. Try again.", Toast.LENGTH_LONG).show();
-                        btnSubmitAttendance.setEnabled(true);
-                        btnSubmitAttendance.setText("Save Attendance");
+                        resetButton();
+                        Toast.makeText(AttendanceActivity.this, "Database Error.", Toast.LENGTH_SHORT).show();
                     }
                 });
             }
         });
+    }
+
+    private void resetButton() {
+        btnSubmitAttendance.setEnabled(true);
+        btnSubmitAttendance.setText("Save Attendance");
     }
 }

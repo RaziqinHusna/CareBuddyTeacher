@@ -34,27 +34,18 @@ import okhttp3.Response;
 public class StudentListActivity extends BaseActivity {
 
     private ImageView ivBackButton;
-    private TextView tvHeaderClassName;
-    private TextView tvStudentCount;
+    private TextView tvHeaderClassName, tvStudentCount, tvProgressText, healthProgressText;
     private Button btnTakeAttendance;
+    private ProgressBar pbClassProgress, healthProgress;
 
     private RecyclerView rvStudents;
     private StudentAdapter studentAdapter;
     private List<StudentModel> studentList;
 
-    private String classId;
-    private String className;
-
+    private String classId, className;
     private OkHttpClient client;
     private SharedPreferences prefs;
-    private ProgressBar pbClassProgress;
-    private TextView tvProgressText;
 
-    // --- NEW HEALTH PROGRESS VARIABLES ---
-    private ProgressBar healthProgress;
-    private TextView healthProgressText;
-
-    // --- PASTE YOUR SUPABASE CREDENTIALS HERE ---
     private static final String SUPABASE_URL = "***REMOVED***";
     private static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
@@ -66,24 +57,20 @@ public class StudentListActivity extends BaseActivity {
         classId = getIntent().getStringExtra("CLASS_ID");
         className = getIntent().getStringExtra("CLASS_NAME");
 
+        // UI Binding
         ivBackButton = findViewById(R.id.ivBackButton);
         tvHeaderClassName = findViewById(R.id.tvHeaderClassName);
         tvStudentCount = findViewById(R.id.tvStudentCount);
         btnTakeAttendance = findViewById(R.id.btnTakeAttendance);
         pbClassProgress = findViewById(R.id.pbClassProgress);
         tvProgressText = findViewById(R.id.tvProgressText);
-
-        // --- BIND NEW VIEWS ---
         healthProgress = findViewById(R.id.healthProgress);
         healthProgressText = findViewById(R.id.healthProgressText);
 
-        if (className != null) {
-            tvHeaderClassName.setText(className);
-        }
-
+        if (className != null) tvHeaderClassName.setText(className);
         ivBackButton.setOnClickListener(v -> finish());
 
-        // FIRES DIRECTLY TO ATTENDANCE ACTIVITY (No Popup)
+        // navigation to attendance module
         btnTakeAttendance.setOnClickListener(v -> {
             Intent intent = new Intent(StudentListActivity.this, AttendanceActivity.class);
             intent.putExtra("CLASS_ID", classId);
@@ -91,6 +78,7 @@ public class StudentListActivity extends BaseActivity {
             startActivity(intent);
         });
 
+        // dynamic student list setup
         rvStudents = findViewById(R.id.rvStudents);
         rvStudents.setLayoutManager(new LinearLayoutManager(this));
         studentList = new ArrayList<>();
@@ -104,9 +92,11 @@ public class StudentListActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // single source of truth: fetch latest data from Supabase on screen resume
         fetchStudents();
     }
 
+    // pulls student roster for the selected class
     private void fetchStudents() {
         if (classId == null || classId.isEmpty()) return;
 
@@ -122,63 +112,41 @@ public class StudentListActivity extends BaseActivity {
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                Log.e("CAREBUDDY_STUDENTS", "Network error fetching students", e);
+                Log.e("CAREBUDDY_STUDENTS", "Network error", e);
             }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
                 if (response.isSuccessful()) {
-                    String responseData = response.body().string();
                     try {
-                        JSONArray jsonArray = new JSONArray(responseData);
+                        JSONArray jsonArray = new JSONArray(response.body().string());
                         studentList.clear();
-
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject studentObj = jsonArray.getJSONObject(i);
-                            String id = studentObj.optString("id");
-                            String fullName = studentObj.optString("full_name", "Unknown Student");
-                            String imageUrl = studentObj.optString("image_url", "");
-
-                            studentList.add(new StudentModel(id, fullName, imageUrl));
+                            studentList.add(new StudentModel(studentObj.optString("id"), studentObj.optString("full_name", "Unknown"), studentObj.optString("image_url", "")));
                         }
-
                         runOnUiThread(() -> {
                             studentAdapter.notifyDataSetChanged();
                             tvStudentCount.setText(studentList.size() + " Student(s)");
-
-                            // Trigger both progress calculations
                             fetchTodayAttendanceProgress();
                             fetchWeeklyHealthProgress();
                         });
-
-                    } catch (Exception e) {
-                        Log.e("CAREBUDDY_STUDENTS", "JSON Parsing Error", e);
-                    }
-                } else {
-                    runOnUiThread(() -> Toast.makeText(StudentListActivity.this, "Failed to load students", Toast.LENGTH_SHORT).show());
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
     }
 
+    // tracking today's attendance state
     private void fetchTodayAttendanceProgress() {
         int totalStudents = studentList.size();
-        if (totalStudents == 0) {
-            runOnUiThread(() -> updateProgressUI(0, 0));
-            return;
-        }
+        if (totalStudents == 0) return;
 
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
         String accessToken = prefs.getString("access_token", "");
-
-        // THE FIX: Changed 'select=id' to 'select=student_id' so we know exactly WHO attended
         String url = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate + "&select=student_id";
 
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
@@ -189,81 +157,60 @@ public class StudentListActivity extends BaseActivity {
                 if (response.isSuccessful()) {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
-
-                        // Map out who is present today
                         HashSet<String> attendedStudentIds = new HashSet<>();
                         for (int i = 0; i < jsonArray.length(); i++) {
                             attendedStudentIds.add(jsonArray.getJSONObject(i).optString("student_id"));
                         }
 
-                        // Update our student models!
                         for (StudentModel student : studentList) {
                             student.setPresentToday(attendedStudentIds.contains(student.getId()));
                         }
 
-                        int recordsFound = attendedStudentIds.size();
-                        if (recordsFound > totalStudents) recordsFound = totalStudents;
-
-                        int finalRecordsFound = recordsFound;
                         runOnUiThread(() -> {
-                            updateProgressUI(finalRecordsFound, totalStudents);
-                            studentAdapter.notifyDataSetChanged(); // Refresh the visual ticks!
+                            updateProgressUI(attendedStudentIds.size(), totalStudents);
+                            studentAdapter.notifyDataSetChanged();
                         });
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
     }
 
+    // handles attendance progress bar and button text
     private void updateProgressUI(int attendedCount, int totalStudents) {
         int progress = (totalStudents == 0) ? 0 : (int) (((float) attendedCount / totalStudents) * 100);
-
         pbClassProgress.setProgress(progress);
         tvProgressText.setText(progress + "%");
 
         if (totalStudents > 0 && attendedCount >= totalStudents) {
             btnTakeAttendance.setText("Update Today's Attendance (" + attendedCount + "/" + totalStudents + ")");
-            // THE FIX: Much lighter, softer gray
             btnTakeAttendance.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#CFD8DC")));
         } else {
             btnTakeAttendance.setText("Take Today's Attendance (" + attendedCount + "/" + totalStudents + ")");
-            btnTakeAttendance.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#d1544e"))); // CareBuddy Red
+            btnTakeAttendance.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#d1544e")));
         }
     }
 
+    // triple-check system: SCALP, SKIN, and FLU (custom HashSets)
     private void fetchWeeklyHealthProgress() {
         int totalStudents = studentList.size();
-        if (totalStudents == 0) {
-            runOnUiThread(() -> updateHealthProgressUI(0, 0));
-            return;
-        }
+        if (totalStudents == 0) return;
 
         StringBuilder studentIdsBuilder = new StringBuilder();
         for (int i = 0; i < studentList.size(); i++) {
             studentIdsBuilder.append(studentList.get(i).getId());
             if (i < studentList.size() - 1) studentIdsBuilder.append(",");
         }
-        String studentIds = studentIdsBuilder.toString();
 
         java.util.Calendar cal = java.util.Calendar.getInstance();
         cal.setFirstDayOfWeek(java.util.Calendar.SUNDAY);
-        int currentDay = cal.get(java.util.Calendar.DAY_OF_WEEK);
-        cal.add(java.util.Calendar.DAY_OF_YEAR, java.util.Calendar.SUNDAY - currentDay);
+        cal.add(java.util.Calendar.DAY_OF_YEAR, java.util.Calendar.SUNDAY - cal.get(java.util.Calendar.DAY_OF_WEEK));
         String startOfWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
 
         String accessToken = prefs.getString("access_token", "");
-        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=in.(" + studentIdsBuilder.toString() + ")&created_at=gte." + startOfWeekDate + "&select=student_id,type";
 
-        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=in.(" + studentIds + ")&created_at=gte." + startOfWeekDate + "&select=student_id,type";
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + validAuthToken)
-                .build();
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
@@ -274,49 +221,35 @@ public class StudentListActivity extends BaseActivity {
                 if (response.isSuccessful()) {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
-
-                        // student_id -> Set of completed tasks (e.g. "SCALP", "SKIN")
                         java.util.HashMap<String, HashSet<String>> healthMap = new java.util.HashMap<>();
 
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject record = jsonArray.getJSONObject(i);
                             String sId = record.optString("student_id");
-                            String type = record.optString("type");
-
                             healthMap.putIfAbsent(sId, new HashSet<>());
-                            healthMap.get(sId).add(type);
+                            healthMap.get(sId).add(record.optString("type"));
                         }
 
-                        // Now distribute those tasks to our student models
+                        // distributing task data to student models for visual ticks
+                        int completedChecks = 0;
                         for (StudentModel student : studentList) {
                             HashSet<String> tasksDone = healthMap.get(student.getId());
                             if (tasksDone != null) {
                                 student.setHasScalp(tasksDone.contains("SCALP"));
                                 student.setHasSkin(tasksDone.contains("SKIN"));
                                 student.setHasFlu(tasksDone.contains("FLU"));
+                                completedChecks += tasksDone.size();
                             } else {
-                                student.setHasScalp(false);
-                                student.setHasSkin(false);
-                                student.setHasFlu(false);
+                                student.setHasScalp(false); student.setHasSkin(false); student.setHasFlu(false);
                             }
                         }
 
-                        // Calculate total unique tasks for the progress bar
-                        int completedChecks = 0;
-                        for (HashSet<String> checks : healthMap.values()) {
-                            completedChecks += checks.size();
-                        }
-                        int totalPossibleChecks = totalStudents * 3; // 3 Checks per student (Scalp, Skin, Flu)
-
                         int finalCompletedChecks = completedChecks;
                         runOnUiThread(() -> {
-                            updateHealthProgressUI(finalCompletedChecks, totalPossibleChecks);
-                            studentAdapter.notifyDataSetChanged(); // Refresh the visual ticks!
+                            updateHealthProgressUI(finalCompletedChecks, totalStudents * 3);
+                            studentAdapter.notifyDataSetChanged();
                         });
-
-                    } catch (Exception e) {
-                        Log.e("CAREBUDDY_PROGRESS", "Error parsing health progress", e);
-                    }
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
@@ -324,7 +257,6 @@ public class StudentListActivity extends BaseActivity {
 
     private void updateHealthProgressUI(int completedChecks, int totalPossibleChecks) {
         int progress = (totalPossibleChecks == 0) ? 0 : (int) (((float) completedChecks / totalPossibleChecks) * 100);
-
         healthProgress.setProgress(progress);
         healthProgressText.setText(progress + "%");
     }

@@ -17,7 +17,7 @@ public class BaseActivity extends AppCompatActivity {
 
     private Handler inactivityHandler;
     private Runnable inactivityRunnable;
-    private static final long INACTIVITY_TIMEOUT = 3600000; // 1 Hour
+    private static final long INACTIVITY_TIMEOUT = 3600000; // so around 1 Hour
 
     private SharedPreferences prefs;
 
@@ -55,7 +55,7 @@ public class BaseActivity extends AppCompatActivity {
 
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_timeout); // Uses the XML you already made!
+        dialog.setContentView(R.layout.dialog_timeout);
         dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         dialog.setCancelable(false);
 
@@ -63,7 +63,7 @@ public class BaseActivity extends AppCompatActivity {
         btnReturnLogin.setOnClickListener(v -> {
             dialog.dismiss();
             Intent intent = new Intent(this, MainActivity.class);
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK); // Clears the back stack!
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK); // Clears the back stack
             startActivity(intent);
             finish();
         });

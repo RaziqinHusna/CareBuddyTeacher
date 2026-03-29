@@ -5,7 +5,6 @@ public class AttendanceStudentModel {
     private String fullName;
     private String imageUrl;
 
-    // THE FIX: Change default from "Present" to "None"
     private String status = "None";
     private String remarks = "";
 

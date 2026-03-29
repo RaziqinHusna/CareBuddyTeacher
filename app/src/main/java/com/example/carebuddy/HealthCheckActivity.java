@@ -93,15 +93,13 @@ public class HealthCheckActivity extends BaseActivity {
     private static final String SUPABASE_URL = "***REMOVED***";
     private static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
-    // --- MODERN CAMERA RESULT LAUNCHER ---
-    // --- MODERN CAMERA RESULT LAUNCHER ---
+    // camera result launcher
     private final ActivityResultLauncher<Intent> takeSkinPictureLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
             result -> {
                 if (result.getResultCode() == RESULT_OK) {
                     Log.d("CAREBUDDY_CAMERA", "Saved to: " + currentPhotoPath);
 
-                    // THE FIX: Route through the censor logic first!
                     censorEyesAndUpload(currentPhotoPath);
 
                 } else {
@@ -110,7 +108,7 @@ public class HealthCheckActivity extends BaseActivity {
             }
     );
 
-    // --- MODERN GALLERY RESULT LAUNCHER ---
+    // gallery result launcher
     private final ActivityResultLauncher<Intent> pickGalleryPictureLauncher = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(),
             result -> {
@@ -119,11 +117,11 @@ public class HealthCheckActivity extends BaseActivity {
                     if (selectedImageUri != null) {
                         Log.d("CAREBUDDY_GALLERY", "Selected URI: " + selectedImageUri);
 
-                        // We must copy the gallery image to a temp file so Supabase can read it
+                        // copy the gallery image to a temp file so Supabase can read it
                         String copiedFilePath = copyUriToTempFile(selectedImageUri);
 
                         if (copiedFilePath != null) {
-                            // Send it straight into your genius privacy pipeline!
+                            // censor eyes first
                             censorEyesAndUpload(copiedFilePath);
                         } else {
                             Toast.makeText(this, "Failed to load image from gallery.", Toast.LENGTH_SHORT).show();
@@ -133,12 +131,12 @@ public class HealthCheckActivity extends BaseActivity {
             }
     );
 
-    // --- MODERN PERMISSION LAUNCHER ---
+    // permission launcher
     private final ActivityResultLauncher<String> requestCameraPermissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),
             isGranted -> {
                 if (isGranted) {
-                    // Permission granted! Fire up the camera!
+                    // Permission granted
                     dispatchTakePictureIntent();
                 } else {
                     Toast.makeText(this, "Camera permission is required to scan for HFMD!", Toast.LENGTH_LONG).show();
@@ -146,7 +144,7 @@ public class HealthCheckActivity extends BaseActivity {
             }
     );
 
-    // --- HELPER: RESIZE IMAGES TO PREVENT NETWORK TIMEOUTS ---
+    // resize image to avoid network timeout
     private Bitmap getResizedBitmap(Bitmap image, int maxSize) {
         int width = image.getWidth();
         int height = image.getHeight();
@@ -161,7 +159,7 @@ public class HealthCheckActivity extends BaseActivity {
         return Bitmap.createScaledBitmap(image, width, height, true);
     }
 
-    // --- HIGH-RES SUPABASE UPLOAD & DATABASE INSERT LOGIC ---
+    //  high resolution picture in supabase
     private void uploadImageAndSaveRecord(String filePath, String scanType, String finalDiagnosis, int confidenceScore) {
         File file = new File(filePath);
         if (!file.exists()) return;
@@ -205,7 +203,7 @@ public class HealthCheckActivity extends BaseActivity {
             record.put("student_id", studentId);
             record.put("type", scanType);
             record.put("result", finalDiagnosis);
-            record.put("confidence", confidenceScore); // Now properly saves as an integer in Supabase!
+            record.put("confidence", confidenceScore);
             record.put("image_url", imageUrl);
 
             RequestBody body = RequestBody.create(record.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
@@ -240,7 +238,7 @@ public class HealthCheckActivity extends BaseActivity {
             e.printStackTrace();
         }
     }
-    // --- PRIVACY BY DESIGN: Censor eyes before it ever leaves the phone ---
+    // Censor eyes before it ever leaves the phone
     private void censorEyesAndUpload(String filePath) {
         Toast.makeText(this, "Analyzing image...", Toast.LENGTH_SHORT).show();
 
@@ -281,7 +279,7 @@ public class HealthCheckActivity extends BaseActivity {
                             Log.e("CAREBUDDY_PRIVACY", "Failed to save censored image", e);
                         }
 
-                        // THE FIX: Pass the newly censored mutableBitmap to the AI!
+                        // Pass the newly censored mutableBitmap to the AI
                         if (currentScanType != null && currentScanType.equals("SKIN")) {
                             runAIDetection(mutableBitmap, filePath);
                         } else if (currentScanType != null && currentScanType.equals("SCALP")) {
@@ -289,7 +287,7 @@ public class HealthCheckActivity extends BaseActivity {
                         }
                     })
                     .addOnFailureListener(e -> {
-                        // Even if no face is found (e.g. scanning a foot), route to the AI!
+                        // Even if no face is found still route to the AI
                         if (currentScanType != null && currentScanType.equals("SKIN")) {
                             runAIDetection(originalBitmap, filePath);
                         } else if (currentScanType != null && currentScanType.equals("SCALP")) {
@@ -301,9 +299,9 @@ public class HealthCheckActivity extends BaseActivity {
         }
     }
 
-    // --- TENSORFLOW LITE AI INFERENCE (SKIN) ---
+    // AI inference for skin
     private void runAIDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
-        // THE FIX: Resize to 800px to prevent 20MB Base64 network crashes!
+        // Resize to 800px to prevent 20MB Base64 network crashes!
         Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
         resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
@@ -311,7 +309,7 @@ public class HealthCheckActivity extends BaseActivity {
 
         new Thread(() -> {
             try {
-                // THE FIX: Extended timeout settings for the AI Client
+                // Extended timeout settings for the AI Client
                 okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
                         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -360,9 +358,9 @@ public class HealthCheckActivity extends BaseActivity {
         }).start();
     }
 
-    // --- TENSORFLOW LITE AI INFERENCE (SCALP / LICE) ---
+    // AI inference for scalp
     private void runLiceDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
-        // THE FIX: Resize to 800px to prevent 20MB Base64 network crashes!
+        // Resize to 800px to prevent 20MB Base64 network crashes!
         Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
         java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
         resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
@@ -370,7 +368,7 @@ public class HealthCheckActivity extends BaseActivity {
 
         new Thread(() -> {
             try {
-                // THE FIX: Extended timeout settings
+                // Extended timeout settings
                 okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
                         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -430,7 +428,6 @@ public class HealthCheckActivity extends BaseActivity {
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_image_source);
 
-        // Make the background transparent so rounded corners show
         dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
 
@@ -458,26 +455,24 @@ public class HealthCheckActivity extends BaseActivity {
         dialog.show();
     }
 
-    // --- HUMAN IN THE LOOP (HITL) VERIFICATION ---
+    // Human In The Loop verification
     private void showHITLDialog(String scanType, String aiDiagnosis, String confidenceText, int confidenceScore, String filePath) {
 
-        // 1. Setup Custom Dialog
+        // dialog setup
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_hitl_verification);
 
-        // Make the dialog background transparent so the rounded corners show perfectly
         dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
 
-        // 2. Bind UI Elements
         TextView tvAiResult = dialog.findViewById(R.id.tvAiResult);
         android.widget.CheckBox cbQ1 = dialog.findViewById(R.id.cbQ1);
         android.widget.CheckBox cbQ2 = dialog.findViewById(R.id.cbQ2);
         Button btnVerifySave = dialog.findViewById(R.id.btnVerifySave);
         Button btnRescan = dialog.findViewById(R.id.btnRescan);
 
-        // 3. Populate Data
+        // Populate Data
         tvAiResult.setText("AI Scan: " + aiDiagnosis + "\n" + confidenceText);
 
         if (scanType.equals("SKIN")) {
@@ -488,7 +483,6 @@ public class HealthCheckActivity extends BaseActivity {
             cbQ2.setText("Is the child scratching their head frequently?");
         }
 
-        // 4. Handle Save Button
         btnVerifySave.setOnClickListener(v -> {
             boolean isQ1Checked = cbQ1.isChecked();
             boolean isQ2Checked = cbQ2.isChecked();
@@ -521,13 +515,13 @@ public class HealthCheckActivity extends BaseActivity {
             dialog.dismiss(); // Close dialog after save
         });
 
-        // 5. Handle Rescan Button
+        // Handle Rescan Button
         btnRescan.setOnClickListener(v -> {
             dialog.dismiss();
             showImageSourceDialog();
         });
 
-        dialog.setCancelable(false); // Force them to click a button
+        dialog.setCancelable(false);
         dialog.show();
     }
 
@@ -535,15 +529,13 @@ public class HealthCheckActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_health_check);
 
-        // 1. INITIALIZE PREFS AND CLIENT FIRST
+        // INITIALIZE PREFS AND CLIENT FIRST
         client = new OkHttpClient();
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
 
-        // 2. GRAB INTENTS
         studentId = getIntent().getStringExtra("STUDENT_ID");
         className = getIntent().getStringExtra("CLASS_NAME");
 
-        // 3. BIND TOP UI ELEMENTS
         ivHCBack = findViewById(R.id.ivHCBack);
         ivHCProfilePhoto = findViewById(R.id.ivHCProfilePhoto);
         tvHCName = findViewById(R.id.tvHCName);
@@ -551,7 +543,6 @@ public class HealthCheckActivity extends BaseActivity {
         tvHCMyKid = findViewById(R.id.tvHCMyKid);
         tvHCHealthIssue = findViewById(R.id.tvHCHealthIssue);
 
-        // 4. BIND PARENT INFO ELEMENTS
         tvP1Name = findViewById(R.id.tvP1Name);
         tvP1Phone = findViewById(R.id.tvP1Phone);
         tvP1Email = findViewById(R.id.tvP1Email);
@@ -565,14 +556,12 @@ public class HealthCheckActivity extends BaseActivity {
         ivCopyP2Email = findViewById(R.id.ivCopyP2Email);
         layoutParent2 = findViewById(R.id.layoutParent2);
 
-        // 5. BIND NEW STATS & DROPDOWN UI
         tvHCDaysPresent = findViewById(R.id.tvHCDaysPresent);
         tvParentInfoToggle = findViewById(R.id.tvParentInfoToggle);
         layoutParentDetails = findViewById(R.id.layoutParentDetails);
         tvTodayStatus = findViewById(R.id.tvTodayStatus);
         cvStatusPill = findViewById(R.id.cvStatusPill);
 
-        // 6. BIND SCAN BUTTONS AND WEEKLY UI
         btnScalpScan = findViewById(R.id.btnScalpScan);
         btnSkinScan = findViewById(R.id.btnSkinScan);
         btnFluCheck = findViewById(R.id.btnFluCheck);
@@ -597,14 +586,12 @@ public class HealthCheckActivity extends BaseActivity {
         tvFluResult = findViewById(R.id.tvFluResult);
         layoutFluCompleted = findViewById(R.id.layoutFluCompleted);
 
-        // 7. SET CLASS NAME
         if (className != null && !className.isEmpty()) {
             tvHCClassName.setText(className);
         } else {
             tvHCClassName.setText("Loading Class..."); // Better UX while fetching
         }
 
-        // 8. SET CLICK LISTENERS
         ivHCBack.setOnClickListener(v -> finish());
 
         tvParentInfoToggle.setOnClickListener(v -> {
@@ -639,7 +626,7 @@ public class HealthCheckActivity extends BaseActivity {
             showImageSourceDialog();
         });
 
-        // 9. NOW IT IS SAFE TO FETCH ALL DATA!
+        // FETCH ALL DATA
         fetchStudentDetails();
         fetchYearlyAttendance();
         fetchTodayStatus();
@@ -658,7 +645,6 @@ public class HealthCheckActivity extends BaseActivity {
         String accessToken = prefs.getString("access_token", "");
         String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
 
-        // Make sure "class" and "class_name" perfectly match your Supabase table and column!
         String url = SUPABASE_URL + "/rest/v1/class?id=eq." + classId + "&select=name";
 
         Request request = new Request.Builder()
@@ -822,7 +808,6 @@ public class HealthCheckActivity extends BaseActivity {
                 tvScalpResult.setText(resultPrefix + result);
                 tvScalpResult.setTextColor(resultColor);
 
-                // FIXED: Top icon now strictly means "Task Completed"
                 ivScalpStatus.setImageResource(R.drawable.ic_check);
                 ivScalpStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorGreen));
 
@@ -849,7 +834,6 @@ public class HealthCheckActivity extends BaseActivity {
                 tvSkinResult.setText(resultPrefix + result);
                 tvSkinResult.setTextColor(resultColor);
 
-                // FIXED: Top icon now strictly means "Task Completed"
                 ivSkinStatus.setImageResource(R.drawable.ic_check);
                 ivSkinStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorGreen));
 
@@ -876,7 +860,6 @@ public class HealthCheckActivity extends BaseActivity {
                 tvFluResult.setText(resultPrefix + result);
                 tvFluResult.setTextColor(resultColor);
 
-                // FIXED: Top icon now strictly means "Task Completed"
                 ivFluStatus.setImageResource(R.drawable.ic_check);
                 ivFluStatus.setImageTintList(android.content.res.ColorStateList.valueOf(colorGreen));
 
@@ -901,7 +884,6 @@ public class HealthCheckActivity extends BaseActivity {
         String currentYear = new SimpleDateFormat("yyyy", Locale.getDefault()).format(new Date());
         String accessToken = prefs.getString("access_token", "");
 
-        // FIXED 2: Using "status=in.(Present,Late)" tells Supabase to match BOTH statuses!
         String url = SUPABASE_URL + "/rest/v1/attendance?student_id=eq." + studentId +
                 "&status=in.(Present,Late)&date=gte." + currentYear + "-01-01&select=id";
 
@@ -958,11 +940,11 @@ public class HealthCheckActivity extends BaseActivity {
                         JSONArray jsonArray = new JSONArray(response.body().string());
 
                         if (jsonArray.length() > 0) {
-                            // 1. Parse the JSON safely on the background thread
+                            // Parse the JSON safely on the background thread
                             JSONObject firstRecord = jsonArray.getJSONObject(0);
                             String finalStatus = firstRecord.optString("status", "None");
 
-                            // 2. Pass the final string into the UI thread
+                            // Pass the final string into the UI thread
                             runOnUiThread(() -> {
                                 cvStatusPill.setVisibility(android.view.View.VISIBLE);
 
@@ -993,7 +975,7 @@ public class HealthCheckActivity extends BaseActivity {
             }
         });
     }
-    // --- CAMERA LOGIC ---
+    // CAMERA LOGIC
     private void dispatchTakePictureIntent() {
         Intent takePictureIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
 
@@ -1017,14 +999,13 @@ public class HealthCheckActivity extends BaseActivity {
 
                     takePictureIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoURI);
 
-                    // THE FIX: Explicitly grant the external Camera app permission to write to this secure file!
+                    // Explicitly grant the external Camera app permission to write to this secure file!
                     takePictureIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     takePictureIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
 
                     takeSkinPictureLauncher.launch(takePictureIntent);
 
                 } catch (IllegalArgumentException e) {
-                    // If your provider_paths.xml has a typo, it will catch the crash here!
                     Log.e("CAREBUDDY_CAMERA", "FileProvider XML Error", e);
                     Toast.makeText(this, "Developer Error: Check provider_paths.xml!", Toast.LENGTH_LONG).show();
                 }
@@ -1037,7 +1018,6 @@ public class HealthCheckActivity extends BaseActivity {
     private File createImageFile() throws IOException {
         // Create an image file name based on the current timestamp
         String timeStamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(new Date());
-        // Replace the old imageFileName line with these two lines:
         String prefix = currentScanType.equals("SCALP") ? "LICE_" : "HFMD_";
         String imageFileName = prefix + timeStamp + "_";
 
@@ -1054,7 +1034,7 @@ public class HealthCheckActivity extends BaseActivity {
         return image;
     }
 
-    // --- GALLERY HELPER FUNCTION ---
+    // GALLERY HELPER FUNCTION
     private String copyUriToTempFile(Uri uri) {
         try {
             java.io.InputStream inputStream = getContentResolver().openInputStream(uri);
@@ -1082,14 +1062,14 @@ public class HealthCheckActivity extends BaseActivity {
             outputStream.close();
             inputStream.close();
 
-            return tempFile.getAbsolutePath(); // Boom! A perfect file path for your code.
+            return tempFile.getAbsolutePath();
         } catch (Exception e) {
             e.printStackTrace();
             return null;
         }
     }
 
-    // --- Helper function to copy text ---
+    // function to copy text
     private void copyToClipboard(String text) {
         if (text == null || text.isEmpty() || text.equals("N/A")) return;
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1135,7 +1115,6 @@ public class HealthCheckActivity extends BaseActivity {
                             String p2Phone = studentData.optString("parent2_phone", "N/A");
                             String p2Email = studentData.optString("parent2_email", "N/A");
 
-                            // THE FIX: Grab the class_id here!
                             String fetchedClassId = studentData.optString("class_id", "");
 
                             runOnUiThread(() -> {
@@ -1176,7 +1155,6 @@ public class HealthCheckActivity extends BaseActivity {
                                 }
                             });
 
-                            // THE FIX: Trigger the secondary query to load the class name
                             if (!fetchedClassId.isEmpty() && !fetchedClassId.equals("null")) {
                                 fetchClassName(fetchedClassId);
                             }

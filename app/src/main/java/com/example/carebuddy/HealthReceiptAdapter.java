@@ -38,7 +38,7 @@ public class HealthReceiptAdapter extends RecyclerView.Adapter<HealthReceiptAdap
         HealthReceiptModel receipt = receiptList.get(position);
 
         holder.tvReceiptType.setText(receipt.getType() + " SCAN");
-        holder.tvReceiptDate.setText(receipt.getDisplayDate()); // FIXED variable name
+        holder.tvReceiptDate.setText(receipt.getDisplayDate());
 
         if (receipt.getConfidence() > 0) {
             holder.tvReceiptConfidence.setText("Confidence: " + receipt.getConfidence() + "%");
@@ -59,8 +59,6 @@ public class HealthReceiptAdapter extends RecyclerView.Adapter<HealthReceiptAdap
             holder.tvReceiptResult.setTextColor(Color.parseColor("#C62828"));
         }
 
-        // --- THE CLICK FIX ---
-        // Force the overlay to ignore clicks so the main CardView handles it
         holder.ivMagnifyOverlay.setClickable(false);
         holder.ivMagnifyOverlay.setFocusable(false);
 
@@ -76,7 +74,6 @@ public class HealthReceiptAdapter extends RecyclerView.Adapter<HealthReceiptAdap
             String safeUrl = receipt.getImageUrl().replace(" ", "%20");
             Glide.with(context).load(safeUrl).into(holder.ivReceiptThumbnail);
 
-            // Put the listener on the outer CardView container!
             holder.cvImageContainer.setOnClickListener(v -> showImageFullscreen(safeUrl));
         }
     }
@@ -85,7 +82,6 @@ public class HealthReceiptAdapter extends RecyclerView.Adapter<HealthReceiptAdap
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
-        // Build a quick, clean fullscreen layout purely in Java to prevent crashing
         android.widget.RelativeLayout layout = new android.widget.RelativeLayout(context);
         layout.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -93,7 +89,6 @@ public class HealthReceiptAdapter extends RecyclerView.Adapter<HealthReceiptAdap
         fullImage.setLayoutParams(new android.widget.RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         Glide.with(context).load(url).into(fullImage);
 
-        // Add a close button
         ImageView closeBtn = new ImageView(context);
         android.widget.RelativeLayout.LayoutParams closeParams = new android.widget.RelativeLayout.LayoutParams(100, 100);
         closeParams.addRule(android.widget.RelativeLayout.ALIGN_PARENT_TOP);
@@ -123,13 +118,12 @@ public class HealthReceiptAdapter extends RecyclerView.Adapter<HealthReceiptAdap
     }
 
     public static class ReceiptViewHolder extends RecyclerView.ViewHolder {
-        CardView cvImageContainer; // THE FIX: Target the container
+        CardView cvImageContainer;
         ImageView ivReceiptThumbnail, ivMagnifyOverlay;
         TextView tvReceiptType, tvReceiptDate, tvReceiptResult, tvReceiptConfidence;
 
         public ReceiptViewHolder(@NonNull View itemView) {
             super(itemView);
-            // We cast the view to CardView because it's the first element in item_health_receipt.xml
             cvImageContainer = itemView.findViewById(R.id.ivReceiptThumbnail).getParent() instanceof CardView ?
                     (CardView) itemView.findViewById(R.id.ivReceiptThumbnail).getParent() : null;
 
