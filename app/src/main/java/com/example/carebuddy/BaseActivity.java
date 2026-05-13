@@ -17,6 +17,7 @@ import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -30,6 +31,7 @@ import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
@@ -59,13 +61,20 @@ public class BaseActivity extends AppCompatActivity {
     protected void onStart() {
         super.onStart();
         String currentActivity = this.getClass().getSimpleName();
-        // Don't run scans on the Login screen
         if (!currentActivity.equals("MainActivity")) {
+            // Run global outbreak pop-up check
             runGlobalOutbreakCheck();
+
+            // Use a small delay for the dot to ensure any cloud
+            // changes from the current page have finished
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                String teacherId = prefs.getString("teacher_id", "");
+                String token = prefs.getString("access_token", "");
+                if (!teacherId.isEmpty()) syncNotificationDot(teacherId, token);
+            }, 600);
         }
     }
 
-    // Helper method for disease translation
     protected String getFriendlyDiseaseName(String type) {
         if (type == null) return "Unknown Issue";
         switch (type.toUpperCase()) {
@@ -76,16 +85,13 @@ public class BaseActivity extends AppCompatActivity {
         }
     }
 
-    // --- GLOBAL SCAN LOGIC ---
     private void runGlobalOutbreakCheck() {
         String teacherId = prefs.getString("teacher_id", "");
         String token = prefs.getString("access_token", "");
         if (teacherId.isEmpty()) return;
 
-        // 1. Sync Red Dot with Cloud State first
         syncNotificationDot(teacherId, token);
 
-        // 2. Fetch classes to scan for real-time outbreaks
         String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=id,name";
         Request request = new Request.Builder()
                 .url(url)
@@ -134,13 +140,17 @@ public class BaseActivity extends AppCompatActivity {
             public void onResponse(Call call, Response response) throws IOException {
                 String range = response.header("Content-Range");
                 if (range != null && range.contains("/")) {
-                    int count = Integer.parseInt(range.split("/")[1]);
-                    runOnUiThread(() -> updateDotVisibility(count > 0));
+                    try {
+                        int count = Integer.parseInt(range.split("/")[1]);
+                        runOnUiThread(() -> updateDotVisibility(count > 0));
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
             @Override public void onFailure(Call call, IOException e) {}
         });
     }
+
+// Inside BaseActivity.java
 
     private void scanHealthRecords(String classIds, HashMap<String, String> classNames, String token) {
         Calendar cal = Calendar.getInstance();
@@ -148,38 +158,51 @@ public class BaseActivity extends AppCompatActivity {
         cal.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK));
         String startDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
 
-        String url = SUPABASE_URL + "/rest/v1/health_records?select=type,result,student!inner(class_id)&student.class_id=in.(" + classIds + ")&created_at=gte." + startDate;
+        String url = SUPABASE_URL + "/rest/v1/health_records?select=type,result,student!inner(full_name,class_id)&student.class_id=in.(" + classIds + ")&created_at=gte." + startDate;
 
-        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).build();
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + token)
+                .build();
 
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try (ResponseBody body = response.body()) {
-                        JSONArray records = new JSONArray(body.string());
+                if (response.isSuccessful() && response.body() != null) {
+                    try {
+                        JSONArray records = new JSONArray(response.body().string());
                         HashMap<String, HashMap<String, Integer>> tracker = new HashMap<>();
 
                         for (int i = 0; i < records.length(); i++) {
                             JSONObject rec = records.getJSONObject(i);
                             if (rec.optString("result", "").toLowerCase().contains("high risk")) {
-                                runOnUiThread(() -> updateDotVisibility(true));
+                                JSONObject student = rec.getJSONObject("student");
+                                String cId = student.getString("class_id");
+                                String studentName = student.getString("full_name");
+                                String dbType = rec.getString("type");
+                                String friendlyName = getFriendlyDiseaseName(dbType);
 
-                                String cId = rec.getJSONObject("student").getString("class_id");
-                                String friendlyName = getFriendlyDiseaseName(rec.getString("type"));
-
+                                // 1. Logic for Pop-up tracking
                                 tracker.putIfAbsent(cId, new HashMap<>());
                                 HashMap<String, Integer> diseaseCounts = tracker.get(cId);
                                 diseaseCounts.put(friendlyName, diseaseCounts.getOrDefault(friendlyName, 0) + 1);
+
+                                // 2. CRITICAL: Automatically push Individual alerts to Cloud
+                                // This ensures the red dot appears WITHOUT opening the notif page.
+                                checkAndPushBackgroundNotif("High Risk: " + friendlyName,
+                                        studentName + " needs attention.", "URGENT", token);
                             }
                         }
 
-                        // TRIGGER DIALOGS AFTER SCANNING EVERYTHING
+                        // Handle Outbreak Pop-ups and Notifications
                         for (String classId : tracker.keySet()) {
                             HashMap<String, Integer> counts = tracker.get(classId);
                             for (String disease : counts.keySet()) {
                                 if (counts.get(disease) >= 3) {
                                     showGlobalOutbreakDialog(disease, classNames.get(classId));
+                                    checkAndPushBackgroundNotif("OUTBREAK: " + disease,
+                                            "3+ cases detected in " + classNames.get(classId), "OUTBREAK", token);
                                 }
                             }
                         }
@@ -189,6 +212,94 @@ public class BaseActivity extends AppCompatActivity {
             @Override public void onFailure(Call call, IOException e) {}
         });
     }
+
+    // Global push logic that prevents duplicates
+    private void checkAndPushBackgroundNotif(String title, String message, String type, String token) {
+        String teacherId = prefs.getString("teacher_id", "");
+
+        // Check if this EXACT title/message was ever sent (read or unread)
+        String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + teacherId +
+                "&title=eq." + title + "&message=eq." + message + "&select=id";
+
+        Request req = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).build();
+
+        client.newCall(req).enqueue(new Callback() {
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                try {
+                    if (response.isSuccessful() && response.body() != null) {
+                        JSONArray existing = new JSONArray(response.body().string());
+                        if (existing.length() == 0) {
+                            // It's genuinely new. Push to cloud.
+                            pushNotificationToSupabase(title, message, type, teacherId, token);
+                        }
+                    }
+                } catch (Exception e) { e.printStackTrace(); }
+            }
+            @Override public void onFailure(Call call, IOException e) {}
+        });
+    }
+
+    private void pushNotificationToSupabase(String title, String message, String type, String tId, String token) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("teacher_id", tId);
+            payload.put("title", title);
+            payload.put("message", message);
+            payload.put("type", type);
+            payload.put("priority", "URGENT");
+            payload.put("is_read", false);
+
+            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json"));
+            Request req = new Request.Builder()
+                    .url(SUPABASE_URL + "/rest/v1/notifications")
+                    .post(body)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + token)
+                    .build();
+
+            client.newCall(req).enqueue(new Callback() {
+                @Override
+                public void onResponse(Call call, Response response) {
+                    if (response.isSuccessful()) {
+                        // Refresh the dot on the current page immediately!
+                        runOnUiThread(() -> updateDotVisibility(true));
+                    }
+                }
+                @Override public void onFailure(Call call, IOException e) {}
+            });
+        } catch (Exception e) { e.printStackTrace(); }
+    }
+
+    private void pushToSupabase(String title, String message, String type, String tId, String token) {
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("teacher_id", tId);
+            payload.put("title", title);
+            payload.put("message", message);
+            payload.put("type", type);
+            payload.put("priority", "URGENT");
+
+            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json"));
+            Request req = new Request.Builder()
+                    .url(SUPABASE_URL + "/rest/v1/notifications")
+                    .post(body)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + token)
+                    .build();
+
+            client.newCall(req).enqueue(new Callback() {
+                @Override
+                public void onResponse(Call call, Response response) {
+                    if (response.isSuccessful()) {
+                        runOnUiThread(() -> updateDotVisibility(true));
+                    }
+                }
+                @Override public void onFailure(Call call, IOException e) {}
+            });
+        } catch (Exception e) { e.printStackTrace(); }
+    }
+
     private void updateDotVisibility(boolean show) {
         View dot = findViewById(R.id.vNotificationDot);
         if (dot != null) {
@@ -196,17 +307,13 @@ public class BaseActivity extends AppCompatActivity {
         }
     }
 
-// Inside BaseActivity.java
-
     private void showGlobalOutbreakDialog(String disease, String className) {
         runOnUiThread(() -> {
-            // Create a Weekly Key: "ack_outbreak_ClassName_Disease_2026_Week20"
             Calendar cal = Calendar.getInstance();
             cal.setFirstDayOfWeek(Calendar.SUNDAY);
             String weeklyKey = "ack_outbreak_" + className.replace(" ", "_") + "_" + disease + "_" +
                     cal.get(Calendar.YEAR) + "_W" + cal.get(Calendar.WEEK_OF_YEAR);
 
-            // If teacher already acknowledged this class outbreak THIS WEEK, skip the pop-up
             if (prefs.getBoolean(weeklyKey, false)) return;
 
             Dialog dialog = new Dialog(this);
@@ -217,7 +324,6 @@ public class BaseActivity extends AppCompatActivity {
             if (tvTitle != null) tvTitle.setText("Class: " + className + " (" + disease + ")");
 
             dialog.findViewById(R.id.btnConfirmAlert).setOnClickListener(v -> {
-                // Save the weekly acknowledgment
                 prefs.edit().putBoolean(weeklyKey, true).apply();
                 dialog.dismiss();
             });
@@ -232,7 +338,6 @@ public class BaseActivity extends AppCompatActivity {
         });
     }
 
-    // --- TIMEOUT & INACTIVITY ---
     protected void showTimeoutDialog() {
         prefs.edit().remove("access_token").apply();
         Dialog dialog = new Dialog(this);

@@ -79,7 +79,6 @@ public class NotificationActivity extends BaseActivity {
 
         fetchCloudNotifications();
         fetchTeacherClassesForNewAlerts();
-        fetchTeacherClasses();
     }
 
     private void showFilterDialog() {
@@ -162,149 +161,7 @@ public class NotificationActivity extends BaseActivity {
         adapter.notifyDataSetChanged();
         layoutEmptyState.setVisibility(notificationList.isEmpty() ? View.VISIBLE : View.GONE);
     }
-
-    private void fetchTeacherClasses() {
-        String teacherId = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("teacher_id", "");
-        String accessToken = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("access_token", "");
-
-        // Step 1: Get classes assigned to this teacher
-        String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=id";
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", getString(R.string.supabase_anon_key))
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
-
-        new okhttp3.OkHttpClient().newCall(request).enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {}
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        JSONArray classes = new JSONArray(body.string());
-                        StringBuilder classIds = new StringBuilder();
-                        for (int i = 0; i < classes.length(); i++) {
-                            classIds.append(classes.getJSONObject(i).getString("id"));
-                            if (i < classes.length() - 1) classIds.append(",");
-                        }
-                        if (classIds.length() > 0) fetchWeeklyRecords(classIds.toString(), accessToken);
-                    }
-                } catch (Exception e) { e.printStackTrace(); }
-            }
-        });
-    }
-
-    private void fetchWeeklyRecords(String classIds, String token) {
-        Calendar cal = Calendar.getInstance();
-        cal.setFirstDayOfWeek(Calendar.SUNDAY);
-        cal.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK));
-        String startDate = new java.text.SimpleDateFormat("yyyy-MM-dd").format(cal.getTime());
-
-        // Step 2: Get all health records for these classes since Sunday
-        String url = SUPABASE_URL + "/rest/v1/health_records?select=*,student(full_name,class_id)&student.class_id=in.(" + classIds + ")&created_at=gte." + startDate;
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", getString(R.string.supabase_anon_key))
-                .addHeader("Authorization", "Bearer " + token)
-                .build();
-
-        new okhttp3.OkHttpClient().newCall(request).enqueue(new Callback() {
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        processSystemAlerts(new JSONArray(body.string()));
-                    }
-                } catch (Exception e) { e.printStackTrace(); }
-            }
-            @Override
-            public void onFailure(Call call, IOException e) {}
-        });
-    }
-
-
-
-    private void processSystemAlerts(JSONArray records) throws Exception {
-        Calendar cal = Calendar.getInstance();
-        Date now = cal.getTime();
-        SimpleDateFormat dbFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
-        dbFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-
-        // Key fix: Map to track outbreaks by class and disease
-        java.util.HashMap<String, java.util.HashMap<String, List<Date>>> outbreakMap = new java.util.HashMap<>();
-
-        for (int i = 0; i < records.length(); i++) {
-            JSONObject rec = records.getJSONObject(i);
-            JSONObject student = rec.getJSONObject("student");
-            String classId = student.optString("class_id");
-            String dbType = rec.getString("type");
-            String friendlyName = getFriendlyDiseaseName(dbType);
-            String result = rec.getString("result").toLowerCase();
-            String sId = student.optString("id");
-            String studentName = student.optString("full_name");
-
-            Date recordDate;
-            try { recordDate = dbFormat.parse(rec.getString("created_at")); }
-            catch (Exception e) { recordDate = now; }
-
-            if (result.contains("high risk")) {
-                String title = "High Risk: " + friendlyName;
-                String message = studentName + " needs attention.";
-
-                // 1. Only process if this EXACT notification isn't already in our 'allNotifications' list
-                if (!isDuplicate(title, message)) {
-                    NotificationModel newNotif = new NotificationModel(null, title, message,
-                            "URGENT", "INDIVIDUAL", new Date(), student.optString("id"), "Class", rec.getString("type"), false);
-
-                    allNotifications.add(newNotif);
-                    pushNotificationToCloud(newNotif);
-                }
-
-                outbreakMap.putIfAbsent(classId, new java.util.HashMap<>());
-                outbreakMap.get(classId).putIfAbsent(friendlyName, new ArrayList<>());
-                outbreakMap.get(classId).get(friendlyName).add(recordDate);
-            }
-        }
-
-        // Process Outbreaks
-        for (String classId : outbreakMap.keySet()) {
-            java.util.HashMap<String, List<Date>> diseases = outbreakMap.get(classId);
-            for (String diseaseName : diseases.keySet()) {
-                List<Date> dates = diseases.get(diseaseName);
-                if (dates.size() >= 3) {
-                    String title = "OUTBREAK: " + diseaseName;
-                    String message = "3+ cases detected. Isolate class immediately.";
-
-                    // 2. Only push outbreak if we haven't already added it to the list this session
-                    if (!isDuplicate(title, message)) {
-                        Collections.sort(dates);
-                        Date triggerDate = dates.get(dates.size() - 1); // Use latest case date
-
-                        NotificationModel outbreak = new NotificationModel(null, title, message,
-                                "URGENT", "OUTBREAK", triggerDate, null, "Class", diseaseName, false);
-
-                        allNotifications.add(outbreak);
-                        pushNotificationToCloud(outbreak);
-                    }
-                }
-            }
-        }
-
-        // Weekly Reminders
-        if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.MONDAY) {
-            String weeklyTitle = "Weekly Health Check";
-            if (!isDuplicate(weeklyTitle, "A new week has started.")) {
-                allNotifications.add(new NotificationModel(null, weeklyTitle,
-                        "A new week has started.", "NORMAL", "SYSTEM", now, null, null, null, false));
-            }
-        }
-
-        runOnUiThread(() -> applyFilters());
-    }
+    
 
     // Updated Helper: Checks title AND message to be 100% sure it's a unique alert
     private boolean isDuplicate(String title, String message) {
@@ -371,61 +228,45 @@ public class NotificationActivity extends BaseActivity {
         });
     }
 
+    // Inside NotificationActivity.java
+
     private void fetchTeacherClassesForNewAlerts() {
-        String teacherId = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("teacher_id", "");
-        String accessToken = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("access_token", "");
+        String teacherId = prefs.getString("teacher_id", "");
+        String accessToken = prefs.getString("access_token", "");
 
         String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=*";
 
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", getString(R.string.supabase_anon_key))
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
-
-        new okhttp3.OkHttpClient().newCall(request).enqueue(new Callback() {
+        new okhttp3.OkHttpClient().newCall(new Request.Builder().url(url).addHeader("apikey", getString(R.string.supabase_anon_key)).build()).enqueue(new Callback() {
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        // Wrapped in try block to handle JSONException
-                        try {
-                            JSONArray classes = new JSONArray(body.string());
+                if (response.isSuccessful() && response.body() != null) {
+                    try {
+                        JSONArray classes = new JSONArray(response.body().string());
+                        SimpleDateFormat dbFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
+                        dbFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                        long fortyEightHoursAgo = System.currentTimeMillis() - (48L * 60 * 60 * 1000);
 
-                            SimpleDateFormat dbFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
-                            dbFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-                            long fortyEightHoursAgo = System.currentTimeMillis() - (48L * 60 * 60 * 1000);
+                        for (int i = 0; i < classes.length(); i++) {
+                            JSONObject classObj = classes.getJSONObject(i);
+                            Date createdAt = dbFormat.parse(classObj.getString("created_at"));
 
-                            for (int i = 0; i < classes.length(); i++) {
-                                JSONObject classObj = classes.getJSONObject(i);
-                                Date createdAt;
-                                try {
-                                    createdAt = dbFormat.parse(classObj.getString("created_at"));
-                                    // Inside the loop in fetchTeacherClassesForNewAlerts
-                                    if (createdAt != null && createdAt.getTime() > fortyEightHoursAgo) {
-                                        allNotifications.add(new NotificationModel(
-                                                null, // ID is null for generated alert
-                                                "New Class Assigned",
-                                                "Admin has assigned you to " + classObj.getString("name"),
-                                                "NORMAL", "NEW_CLASS", createdAt, null, null, null, false
-                                        ));
-                                    }
-                                } catch (Exception e) {
-                                    e.printStackTrace();
+                            if (createdAt != null && createdAt.getTime() > fortyEightHoursAgo) {
+                                String title = "New Class Assigned";
+                                String message = "Admin has assigned you to " + classObj.getString("name");
+
+                                // Check if this specific alert is already in our list (read or unread)
+                                if (!isDuplicate(title, message)) {
+                                    // PUSH TO CLOUD instead of just adding locally
+                                    // This makes it persistent and part of the "Red Dot" count
+                                    NotificationModel model = new NotificationModel(null, title, message, "NORMAL", "NEW_CLASS", createdAt, null, null, null, false);
+                                    pushNotificationToCloud(model);
                                 }
                             }
-                            runOnUiThread(() -> applyFilters());
-                        } catch (Exception e) {
-                            Log.e("CAREBUDDY_NOTIF", "JSON Parsing error", e);
                         }
-                    }
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
-
-            @Override
-            public void onFailure(Call call, IOException e) {
-                Log.e("CAREBUDDY_NOTIF", "Network error", e);
-            }
+            @Override public void onFailure(Call call, IOException e) {}
         });
     }
 
@@ -468,12 +309,13 @@ public class NotificationActivity extends BaseActivity {
         });
     }
 
+    // Inside NotificationActivity.java
     private void pushNotificationToCloud(NotificationModel model) {
         String teacherId = prefs.getString("teacher_id", "");
         String accessToken = prefs.getString("access_token", "");
 
-        // 1. Check Supabase for ANY notification (read or unread) with this title & message
-        // This stops the "Unread back" issue because if a 'Read' version exists, it won't push a 'New' unread one.
+        // CHANGE: Removed "&is_read=eq.false" from the check.
+        // If it exists in the database at all (even as Read), don't push it again.
         String checkUrl = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + teacherId
                 + "&title=eq." + model.getTitle()
                 + "&message=eq." + model.getMessage()
@@ -491,12 +333,8 @@ public class NotificationActivity extends BaseActivity {
                 try (ResponseBody body = response.body()) {
                     if (response.isSuccessful() && body != null) {
                         JSONArray existing = new JSONArray(body.string());
-                        if (existing.length() > 0) {
-                            Log.d("CAREBUDDY", "Notification already exists in DB history. Skipping.");
-                            return; // DO NOT PUSH
-                        }
+                        if (existing.length() > 0) return; // Already exists in history, skip.
 
-                        // 2. Only push if it has NEVER been sent before
                         actuallyPushToCloud(model, teacherId, accessToken);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
