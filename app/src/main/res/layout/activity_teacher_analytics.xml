@@ -67,12 +67,26 @@
                     android:textSize="14sp"/>
             </LinearLayout>
 
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:src="@android:drawable/ic_popup_reminder"
-                app:tint="#714320"
-                android:layout_marginEnd="16dp"/>
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="16dp">
+
+                <ImageView
+                    android:id="@+id/ivNotification"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    app:tint="#714320"
+                    android:src="@android:drawable/ic_popup_reminder" />
+
+                <View
+                    android:id="@+id/vNotificationDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_gravity="top|end"
+                    android:background="@drawable/shape_red_dot"
+                    android:visibility="gone" /> <!-- Visible only when alerts exist -->
+            </FrameLayout>
 
             <androidx.cardview.widget.CardView
                 android:layout_width="40dp"

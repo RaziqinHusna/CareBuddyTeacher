@@ -8,74 +8,247 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
+import android.view.View;
 import android.view.Window;
 import android.widget.Button;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Locale;
+
+import okhttp3.Call;
+import okhttp3.Callback;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
 public class BaseActivity extends AppCompatActivity {
 
-    private Handler inactivityHandler;
-    private Runnable inactivityRunnable;
-    private static final long INACTIVITY_TIMEOUT = 3600000; // so around 1 Hour
+    protected Handler inactivityHandler;
+    protected Runnable inactivityRunnable;
+    protected static final long INACTIVITY_TIMEOUT = 3600000; // 1 Hour
+    protected SharedPreferences prefs;
+    protected OkHttpClient client;
 
-    private SharedPreferences prefs;
+    protected static final String SUPABASE_URL = "***REMOVED***";
+    protected static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
+        client = new OkHttpClient();
 
         inactivityHandler = new Handler(Looper.getMainLooper());
-        inactivityRunnable = () -> showTimeoutDialog();
+        inactivityRunnable = this::showTimeoutDialog;
         startInactivityTimer();
     }
 
     @Override
-    public void onUserInteraction() {
-        super.onUserInteraction();
-        resetInactivityTimer();
-    }
-
-    private void startInactivityTimer() {
-        inactivityHandler.postDelayed(inactivityRunnable, INACTIVITY_TIMEOUT);
-    }
-
-    private void resetInactivityTimer() {
-        inactivityHandler.removeCallbacks(inactivityRunnable);
-        startInactivityTimer();
-    }
-
-    protected void showTimeoutDialog() {
-        // Clear session data
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.remove("access_token");
-        editor.putLong("session_expiry", 0);
-        editor.apply();
-
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        dialog.setContentView(R.layout.dialog_timeout);
-        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        dialog.setCancelable(false);
-
-        Button btnReturnLogin = dialog.findViewById(R.id.btnReturnLogin);
-        btnReturnLogin.setOnClickListener(v -> {
-            dialog.dismiss();
-            Intent intent = new Intent(this, MainActivity.class);
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK); // Clears the back stack
-            startActivity(intent);
-            finish();
-        });
-
-        dialog.show();
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (inactivityHandler != null) {
-            inactivityHandler.removeCallbacks(inactivityRunnable);
+    protected void onStart() {
+        super.onStart();
+        String currentActivity = this.getClass().getSimpleName();
+        // Don't run scans on the Login screen
+        if (!currentActivity.equals("MainActivity")) {
+            runGlobalOutbreakCheck();
         }
     }
+
+    // Helper method for disease translation
+    protected String getFriendlyDiseaseName(String type) {
+        if (type == null) return "Unknown Issue";
+        switch (type.toUpperCase()) {
+            case "SKIN": return "HFMD";
+            case "SCALP": return "Head Lice";
+            case "FLU": return "Influenza";
+            default: return type;
+        }
+    }
+
+    // --- GLOBAL SCAN LOGIC ---
+    private void runGlobalOutbreakCheck() {
+        String teacherId = prefs.getString("teacher_id", "");
+        String token = prefs.getString("access_token", "");
+        if (teacherId.isEmpty()) return;
+
+        // 1. Sync Red Dot with Cloud State first
+        syncNotificationDot(teacherId, token);
+
+        // 2. Fetch classes to scan for real-time outbreaks
+        String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=id,name";
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + token)
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try (ResponseBody body = response.body()) {
+                        JSONArray classes = new JSONArray(body.string());
+                        StringBuilder ids = new StringBuilder();
+                        HashMap<String, String> classNames = new HashMap<>();
+
+                        for (int i = 0; i < classes.length(); i++) {
+                            JSONObject c = classes.getJSONObject(i);
+                            String id = c.getString("id");
+                            ids.append(id).append(",");
+                            classNames.put(id, c.getString("name"));
+                        }
+                        if (ids.length() > 0) {
+                            String formattedIds = ids.substring(0, ids.length() - 1);
+                            scanHealthRecords(formattedIds, classNames, token);
+                        }
+                    } catch (Exception e) { e.printStackTrace(); }
+                }
+            }
+            @Override public void onFailure(Call call, IOException e) {}
+        });
+    }
+
+    private void syncNotificationDot(String tId, String token) {
+        String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + tId + "&is_read=eq.false&select=count";
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + token)
+                .addHeader("Range", "0-0")
+                .addHeader("Prefer", "count=exact")
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                String range = response.header("Content-Range");
+                if (range != null && range.contains("/")) {
+                    int count = Integer.parseInt(range.split("/")[1]);
+                    runOnUiThread(() -> updateDotVisibility(count > 0));
+                }
+            }
+            @Override public void onFailure(Call call, IOException e) {}
+        });
+    }
+
+    private void scanHealthRecords(String classIds, HashMap<String, String> classNames, String token) {
+        Calendar cal = Calendar.getInstance();
+        cal.setFirstDayOfWeek(Calendar.SUNDAY);
+        cal.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK));
+        String startDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
+
+        String url = SUPABASE_URL + "/rest/v1/health_records?select=type,result,student!inner(class_id)&student.class_id=in.(" + classIds + ")&created_at=gte." + startDate;
+
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful()) {
+                    try (ResponseBody body = response.body()) {
+                        JSONArray records = new JSONArray(body.string());
+                        HashMap<String, HashMap<String, Integer>> tracker = new HashMap<>();
+
+                        for (int i = 0; i < records.length(); i++) {
+                            JSONObject rec = records.getJSONObject(i);
+                            if (rec.optString("result", "").toLowerCase().contains("high risk")) {
+                                runOnUiThread(() -> updateDotVisibility(true));
+
+                                String cId = rec.getJSONObject("student").getString("class_id");
+                                String friendlyName = getFriendlyDiseaseName(rec.getString("type"));
+
+                                tracker.putIfAbsent(cId, new HashMap<>());
+                                HashMap<String, Integer> diseaseCounts = tracker.get(cId);
+                                diseaseCounts.put(friendlyName, diseaseCounts.getOrDefault(friendlyName, 0) + 1);
+                            }
+                        }
+
+                        // TRIGGER DIALOGS AFTER SCANNING EVERYTHING
+                        for (String classId : tracker.keySet()) {
+                            HashMap<String, Integer> counts = tracker.get(classId);
+                            for (String disease : counts.keySet()) {
+                                if (counts.get(disease) >= 3) {
+                                    showGlobalOutbreakDialog(disease, classNames.get(classId));
+                                }
+                            }
+                        }
+                    } catch (Exception e) { e.printStackTrace(); }
+                }
+            }
+            @Override public void onFailure(Call call, IOException e) {}
+        });
+    }
+    private void updateDotVisibility(boolean show) {
+        View dot = findViewById(R.id.vNotificationDot);
+        if (dot != null) {
+            dot.setVisibility(show ? View.VISIBLE : View.GONE);
+        }
+    }
+
+// Inside BaseActivity.java
+
+    private void showGlobalOutbreakDialog(String disease, String className) {
+        runOnUiThread(() -> {
+            // Create a Weekly Key: "ack_outbreak_ClassName_Disease_2026_Week20"
+            Calendar cal = Calendar.getInstance();
+            cal.setFirstDayOfWeek(Calendar.SUNDAY);
+            String weeklyKey = "ack_outbreak_" + className.replace(" ", "_") + "_" + disease + "_" +
+                    cal.get(Calendar.YEAR) + "_W" + cal.get(Calendar.WEEK_OF_YEAR);
+
+            // If teacher already acknowledged this class outbreak THIS WEEK, skip the pop-up
+            if (prefs.getBoolean(weeklyKey, false)) return;
+
+            Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            dialog.setContentView(R.layout.dialog_outbreak_alert);
+
+            TextView tvTitle = dialog.findViewById(R.id.tvAlertClassName);
+            if (tvTitle != null) tvTitle.setText("Class: " + className + " (" + disease + ")");
+
+            dialog.findViewById(R.id.btnConfirmAlert).setOnClickListener(v -> {
+                // Save the weekly acknowledgment
+                prefs.edit().putBoolean(weeklyKey, true).apply();
+                dialog.dismiss();
+            });
+
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            }
+            dialog.setCancelable(false);
+            if (!isFinishing() && !isDestroyed()) {
+                dialog.show();
+            }
+        });
+    }
+
+    // --- TIMEOUT & INACTIVITY ---
+    protected void showTimeoutDialog() {
+        prefs.edit().remove("access_token").apply();
+        Dialog dialog = new Dialog(this);
+        dialog.setContentView(R.layout.dialog_timeout);
+        dialog.findViewById(R.id.btnReturnLogin).setOnClickListener(v -> {
+            dialog.dismiss();
+            startActivity(new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            finish();
+        });
+        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dialog.setCancelable(false);
+        if (!isFinishing()) dialog.show();
+    }
+
+    @Override public void onUserInteraction() { super.onUserInteraction(); resetInactivityTimer(); }
+    private void startInactivityTimer() { inactivityHandler.postDelayed(inactivityRunnable, INACTIVITY_TIMEOUT); }
+    private void resetInactivityTimer() { inactivityHandler.removeCallbacks(inactivityRunnable); startInactivityTimer(); }
+    @Override protected void onDestroy() { super.onDestroy(); inactivityHandler.removeCallbacks(inactivityRunnable); }
 }

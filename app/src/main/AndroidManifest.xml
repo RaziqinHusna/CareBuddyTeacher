@@ -27,6 +27,9 @@
         android:theme="@style/Theme.CareBuddyTeacher"
         tools:targetApi="31">
         <activity
+            android:name=".NotificationActivity"
+            android:exported="false" />
+        <activity
             android:name=".TeacherAnalyticsActivity"
             android:exported="false" />
         <activity

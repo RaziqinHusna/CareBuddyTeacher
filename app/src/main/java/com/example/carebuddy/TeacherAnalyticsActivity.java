@@ -60,6 +60,7 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     // Outbreak Banner
     private CardView cvOutbreakWarning;
     private TextView tvOutbreakDetails;
+    private ImageView ivNotification;
 
     // Charts
     private PieChart pieChartIllness;
@@ -98,6 +99,8 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         ivTeacherProfile = findViewById(R.id.ivTeacherProfile);
         tvWelcomeName = findViewById(R.id.tvWelcomeName);
         btnSignOut = findViewById(R.id.btnSignOut);
+        ivNotification = findViewById(R.id.ivNotification);
+        ivNotification.setOnClickListener(v -> startActivity(new Intent(this, NotificationActivity.class)));
 
         // Analytics UI
         cvOutbreakWarning = findViewById(R.id.cvOutbreakWarning);
@@ -113,7 +116,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         setupSidebarNavigation();
         setupChartsAppearance();
         setupTimeToggles();
-
         // Fetch data
         startAnalyticsFetchChain();
     }
