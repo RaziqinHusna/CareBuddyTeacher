@@ -354,7 +354,7 @@ public class DashboardActivity extends BaseActivity {
                             studentToChecksMap.get(sId).add(type);
                         }
 
-                        int totalPossibleChecksOverall = 0;
+                        int totalPossibleChecksOverall = 0; //Node 1
                         int totalCompletedChecksOverall = 0;
                         int fullyCompletedClasses = 0;
 
@@ -383,14 +383,19 @@ public class DashboardActivity extends BaseActivity {
                             }
                         }
 
-                        int finalOverallProgress = (totalPossibleChecksOverall == 0) ? 0 : (int) (((float) totalCompletedChecksOverall / totalPossibleChecksOverall) * 100);
+                        // Node 2: totalPossibleChecksOverall == 0
+                        // Node 3: ? 0
+                        int finalOverallProgress = (totalPossibleChecksOverall == 0) ? 0 :
+                                (int) (((float) totalCompletedChecksOverall / totalPossibleChecksOverall) * 100); //Node 4
+
                         int finalCompletedClasses = fullyCompletedClasses;
                         int finalPending = totalPossibleChecksOverall - totalCompletedChecksOverall;
 
-                        runOnUiThread(() -> {
+                        runOnUiThread(() -> { // Node 5
                             classAdapter.notifyDataSetChanged();
                             checkFridayReminder(finalPending);
                             ((ProgressBar) findViewById(R.id.pbOverallProgress)).setProgress(finalOverallProgress);
+
                             ((TextView) findViewById(R.id.tvOverallPercentage)).setText(finalOverallProgress + "%");
                             ((TextView) findViewById(R.id.tvClassesCompleted)).setText(finalCompletedClasses + "/" + classList.size() + " Class Completed");
                         });

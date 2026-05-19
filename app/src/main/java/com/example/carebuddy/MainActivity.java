@@ -121,7 +121,6 @@ public class MainActivity extends AppCompatActivity {
                                     JSONObject user = jsonResponse.optJSONObject("user");
                                     JSONObject metadata = user != null ? user.optJSONObject("user_metadata") : null;
 
-                                    // role gate to verify teacher role from Supabase metadata
                                     String role = metadata != null ? metadata.optString("role", "none") : "none";
 
                                     if ("teacher".equals(role)) {
@@ -130,17 +129,21 @@ public class MainActivity extends AppCompatActivity {
                                         String teacherName = metadata != null ? metadata.optString("name", metadata.optString("full_name", "Teacher")) : "Teacher";
                                         String avatarUrl = metadata != null ? metadata.optString("avatar_url", "") : "";
 
+                                        // --- FIXED: Extract the administrative workspace mapping token ---
+                                        String kindergartenId = metadata != null ? metadata.optString("kindergarten_id", "") : "";
+
                                         SharedPreferences.Editor editor = prefs.edit();
                                         editor.putString("access_token", accessToken);
                                         editor.putString("teacher_name", teacherName);
                                         editor.putString("teacher_id", teacherId);
                                         editor.putString("teacher_avatar", avatarUrl);
 
-                                        // enforced 1-hour session
+                                        // --- FIXED: Persist kindergarten_id token values safely inside storage file parameters ---
+                                        editor.putString("kindergarten_id", kindergartenId);
+
                                         long expiryTime = System.currentTimeMillis() + (1L * 60 * 60 * 1000);
                                         editor.putLong("session_expiry", expiryTime);
 
-                                        // remember me : email logic for faster daily login
                                         if (cbRememberMe.isChecked()) {
                                             editor.putString("saved_email", email);
                                         } else {

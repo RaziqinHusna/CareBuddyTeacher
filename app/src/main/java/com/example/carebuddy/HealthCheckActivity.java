@@ -225,6 +225,12 @@ public class HealthCheckActivity extends BaseActivity {
                 @Override
                 public void onResponse(Call call, Response response) throws IOException {
                     if (response.isSuccessful()) {
+                        // --- FIXED TRIGGER CHECKPOINT ---
+                        // Intercepts verified high risk diagnostics and sends them up to the Web Admin panel
+                        if (finalDiagnosis.toLowerCase().contains("high risk")) {
+                            pushRiskAlertToAdmin(scanType, finalDiagnosis);
+                        }
+
                         runOnUiThread(() -> {
                             Toast.makeText(HealthCheckActivity.this, "Health Check Saved! ✅", Toast.LENGTH_LONG).show();
                             fetchWeeklyHealthChecks();
@@ -238,6 +244,63 @@ public class HealthCheckActivity extends BaseActivity {
             e.printStackTrace();
         }
     }
+
+    // --- ADD THIS HELPER WORKER METHOD TO HEALTHCHECKACTIVITY ---
+    private void pushRiskAlertToAdmin(String scanType, String evaluationResult) {
+        String teacherId = prefs.getString("teacher_id", "");
+        String kindergartenId = prefs.getString("kindergarten_id", "");
+        String accessToken = prefs.getString("access_token", "");
+        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+
+        String studentName = tvHCName.getText().toString().trim();
+        if (studentName.isEmpty()) studentName = "A student";
+
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("teacher_id", teacherId);
+            payload.put("kindergarten_id", kindergartenId);
+            payload.put("title", scanType.equals("SCALP") ? "High-Risk Scalp Alert" : "High-Risk Skin Alert");
+            payload.put("message", studentName + " has been flagged with critical signs: " + evaluationResult);
+            payload.put("priority", "URGENT");
+            payload.put("type", "INDIVIDUAL");
+            payload.put("is_read", false);
+
+            JSONObject metadata = new JSONObject();
+            metadata.put("student_id", studentId);
+            metadata.put("db_type", scanType);
+            payload.put("metadata", metadata);
+
+            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            String notifUrl = SUPABASE_URL + "/rest/v1/notifications";
+
+            Request request = new Request.Builder()
+                    .url(notifUrl)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + validAuthToken)
+                    .addHeader("Content-Type", "application/json")
+                    .post(body)
+                    .build();
+
+            client.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    if (response.isSuccessful()) {
+                        Log.d("CAREBUDDY_SCAN_NOTIF", "Admin warning routed successfully!");
+                    } else {
+                        Log.e("CAREBUDDY_SCAN_NOTIF", "Admin warning rejected: " + response.code());
+                    }
+                }
+
+                @Override
+                public void onFailure(Call call, IOException e) {
+                    Log.e("CAREBUDDY_SCAN_NOTIF", "Failed to reach backend notification logs: " + e.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            Log.e("CAREBUDDY_SCAN_NOTIF", "Failed to compile structured request body payload: " + e.getMessage());
+        }
+    }
+
     // Censor eyes before it ever leaves the phone
     private void censorEyesAndUpload(String filePath) {
         Toast.makeText(this, "Analyzing image...", Toast.LENGTH_SHORT).show();

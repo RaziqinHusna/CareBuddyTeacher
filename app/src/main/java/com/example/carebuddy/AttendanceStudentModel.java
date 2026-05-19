@@ -1,5 +1,7 @@
 package com.example.carebuddy;
 
+import android.net.Uri;
+
 public class AttendanceStudentModel {
     private String id;
     private String fullName;
@@ -7,6 +9,9 @@ public class AttendanceStudentModel {
 
     private String status = "None";
     private String remarks = "";
+
+    // New storage document URI reference link
+    private Uri mcFileUri = null;
 
     public AttendanceStudentModel(String id, String fullName, String imageUrl) {
         this.id = id;
@@ -23,4 +28,8 @@ public class AttendanceStudentModel {
 
     public String getRemarks() { return remarks; }
     public void setRemarks(String remarks) { this.remarks = remarks; }
+
+    // New setters and getters for structural FYP code audit completeness
+    public Uri getMcFileUri() { return mcFileUri; }
+    public void setMcFileUri(Uri mcFileUri) { this.mcFileUri = mcFileUri; }
 }

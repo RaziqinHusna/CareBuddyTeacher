@@ -84,7 +84,6 @@ public class FluCheckActivity extends BaseActivity {
         int fluPercentage = (int) ((fluScore / maxFluScore) * 100);
         int coldPercentage = (int) ((coldScore / maxColdScore) * 100);
 
-        // Map to exact Risk Matrix strings so HealthCheckActivity colors it correctly
         String diagnosis;
         String action;
         String titleColor;
@@ -107,9 +106,8 @@ public class FluCheckActivity extends BaseActivity {
             titleColor = "#E65100"; // Orange
         }
 
-        // The highest percentage is the "Confidence" score we save
         int finalConfidence = Math.max(fluPercentage, coldPercentage);
-        if (finalConfidence == 0) finalConfidence = 100; // 100% confident they are healthy
+        if (finalConfidence == 0) finalConfidence = 100;
 
         showCustomFluDialog(diagnosis, action, fluPercentage, coldPercentage, finalConfidence, titleColor);
     }
@@ -129,8 +127,7 @@ public class FluCheckActivity extends BaseActivity {
         Button btnConfirmSave = dialog.findViewById(R.id.btnConfirmSave);
         Button btnCancel = dialog.findViewById(R.id.btnCancel);
 
-        // Customize text and colors based on the result
-        tvTitle.setText("Diagnosis: " + diagnosis.split(":")[0]); // Shows just "High Risk", "Monitor", or "Clear"
+        tvTitle.setText("Diagnosis: " + diagnosis.split(":")[0]);
         tvTitle.setTextColor(Color.parseColor(titleColor));
 
         tvFluProb.setText("Flu Probability: " + fluPct + "%");
@@ -159,7 +156,7 @@ public class FluCheckActivity extends BaseActivity {
             record.put("type", "FLU");
             record.put("result", finalDiagnosis);
             record.put("confidence", confidenceScore);
-            record.put("image_url", ""); // No image needed for manual check
+            record.put("image_url", "");
 
             RequestBody body = RequestBody.create(record.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
             String insertUrl = SUPABASE_URL + "/rest/v1/health_records";
@@ -185,10 +182,16 @@ public class FluCheckActivity extends BaseActivity {
                 @Override
                 public void onResponse(Call call, Response response) throws IOException {
                     if (response.isSuccessful()) {
+                        // --- INTEGRATED TRIGGER CHECKPOINT ---
+                        // If it's a critical threat, dispatch an administrative warning immediately
+                        if (finalDiagnosis.contains("High Risk")) {
+                            pushAlertToAdmin(finalDiagnosis);
+                        }
+
                         runOnUiThread(() -> {
                             Toast.makeText(FluCheckActivity.this, "Flu Check Saved! ✅", Toast.LENGTH_SHORT).show();
                             dialog.dismiss();
-                            finish(); // Returns to HealthCheckActivity
+                            finish();
                         });
                     } else {
                         Log.e("CAREBUDDY_FLU", "Insert Error: " + response.body().string());
@@ -202,6 +205,60 @@ public class FluCheckActivity extends BaseActivity {
         } catch (Exception e) {
             e.printStackTrace();
             dialog.dismiss();
+        }
+    }
+
+    // --- AUTOMATED ADMINISTRATIVE CROSS-ROUTING WORKER ---
+    private void pushAlertToAdmin(String evaluationResult) {
+        String teacherId = prefs.getString("teacher_id", "");
+        String kindergartenId = prefs.getString("kindergarten_id", "");
+        String accessToken = prefs.getString("access_token", "");
+        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+        String teacherName = prefs.getString("teacher_name", "A teacher");
+
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("teacher_id", teacherId);
+            payload.put("kindergarten_id", kindergartenId);
+            payload.put("title", "High-Risk Student Flagged");
+            payload.put("message", teacherName + " logs a critical evaluation: " + evaluationResult);
+            payload.put("priority", "URGENT");
+            payload.put("type", "INDIVIDUAL");
+            payload.put("is_read", false);
+
+            JSONObject metadata = new JSONObject();
+            metadata.put("student_id", studentId);
+            metadata.put("db_type", "FLU");
+            payload.put("metadata", metadata);
+
+            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            String notifUrl = SUPABASE_URL + "/rest/v1/notifications";
+
+            Request request = new Request.Builder()
+                    .url(notifUrl)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + validAuthToken)
+                    .addHeader("Content-Type", "application/json")
+                    .post(body)
+                    .build();
+
+            client.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    if (response.isSuccessful()) {
+                        Log.d("CAREBUDDY_CLOUD_NOTIF", "Admin alert submitted successfully!");
+                    } else {
+                        Log.e("CAREBUDDY_CLOUD_NOTIF", "Admin alert rejected: " + response.code());
+                    }
+                }
+
+                @Override
+                public void onFailure(Call call, IOException e) {
+                    Log.e("CAREBUDDY_CLOUD_NOTIF", "Failed to reach cloud notification table: " + e.getMessage());
+                }
+            });
+        } catch (Exception e) {
+            Log.e("CAREBUDDY_CLOUD_NOTIF", "Payload generation error: " + e.getMessage());
         }
     }
 }

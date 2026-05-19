@@ -175,10 +175,10 @@ public class NotificationActivity extends BaseActivity {
 
     private void fetchCloudNotifications() {
         String teacherId = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("teacher_id", "");
+        String kindergartenId = prefs.getString("kindergarten_id", "");
         String accessToken = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("access_token", "");
 
-        String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + teacherId + "&select=*&order=created_at.desc";
-
+        String url = SUPABASE_URL + "/rest/v1/notifications?or=(teacher_id.eq." + teacherId + ",kindergarten_id.eq." + kindergartenId + ")&select=*&order=created_at.desc";
         Request request = new Request.Builder()
                 .url(url)
                 .addHeader("apikey", getString(R.string.supabase_anon_key))
@@ -345,8 +345,12 @@ public class NotificationActivity extends BaseActivity {
 
     private void actuallyPushToCloud(NotificationModel model, String teacherId, String accessToken) {
         try {
+            String savedKindergartenId = prefs.getString("kindergarten_id", "");
+            Log.d("CAREBUDDY_DEBUG", "Retrieved Kindergarten ID from Prefs: '" + savedKindergartenId + "'");
+
             JSONObject payload = new JSONObject();
             payload.put("teacher_id", teacherId);
+            payload.put("kindergarten_id", savedKindergartenId); // <-- ADD THIS
             payload.put("title", model.getTitle());
             payload.put("message", model.getMessage());
             payload.put("priority", model.getPriority());
@@ -379,6 +383,7 @@ public class NotificationActivity extends BaseActivity {
             });
         } catch (Exception e) { e.printStackTrace(); }
     }
+
     private void markAsReadInSupabase(String notifId) {
         if (notifId == null) return; // Ignore local-only notifications
 

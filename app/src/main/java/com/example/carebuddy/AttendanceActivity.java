@@ -1,9 +1,11 @@
 package com.example.carebuddy;
 
 import android.app.Dialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Window;
@@ -34,6 +36,8 @@ import okhttp3.Response;
 
 public class AttendanceActivity extends BaseActivity {
 
+    private int targetStudentPositionMapping = -1;
+    private static final int FILE_PICKER_REQUEST_CODE = 4222;
     private ImageView ivAttBack;
     private TextView tvAttClassName;
     private RecyclerView rvAttendanceList;
@@ -67,7 +71,7 @@ public class AttendanceActivity extends BaseActivity {
         // Back button
         ivAttBack.setOnClickListener(v -> checkUnsavedChangesAndExit());
 
-        // Physical back button/swipe handling to prevent data loss
+        // back button/swipe safeguard to prevent data loss
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -86,6 +90,36 @@ public class AttendanceActivity extends BaseActivity {
         fetchStudentsForAttendance();
 
         btnSubmitAttendance.setOnClickListener(v -> submitAttendanceData());
+    }
+
+    public void openFilePickerForStudent(int position) {
+        this.targetStudentPositionMapping = position;
+
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("*/*"); // Accepts image documents (png/jpg) as well as pdf configurations
+        String[] mimeTypes = {"image/*", "application/pdf"};
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
+
+        startActivityForResult(Intent.createChooser(intent, "Select Medical Certificate"), FILE_PICKER_REQUEST_CODE);
+    }
+
+    // Add this platform callback structure to capture output streams smoothly
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_PICKER_REQUEST_CODE && resultCode == RESULT_OK && data != null) {
+            Uri selectedFileUri = data.getData();
+            if (selectedFileUri != null && targetStudentPositionMapping != -1) {
+                // Push selection references down into data structures natively
+                studentList.get(targetStudentPositionMapping).setMcFileUri(selectedFileUri);
+
+                // Notify adapter to map selection label strings neatly
+                if (adapter != null) {
+                    adapter.notifyItemChanged(targetStudentPositionMapping);
+                }
+                Toast.makeText(this, "MC linked successfully!", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     // verification check before leaving the activity
@@ -210,7 +244,8 @@ public class AttendanceActivity extends BaseActivity {
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
         // Delete existing records for today
-        String deleteUrl = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate;
+        String deleteUrl = SUPABASE_URL + "/rest/v1/attendance?class_id=eq."
+                + classId + "&date=eq." + todayDate;
         Request deleteRequest = new Request.Builder()
                 .url(deleteUrl)
                 .addHeader("apikey", SUPABASE_ANON_KEY)
@@ -226,7 +261,7 @@ public class AttendanceActivity extends BaseActivity {
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                // STEP 2: Batch insert new clean records
+                // Batch insert new clean records
                 insertUpdatedAttendance(finalData, accessToken);
             }
         });

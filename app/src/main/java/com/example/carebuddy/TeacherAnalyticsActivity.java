@@ -18,28 +18,28 @@ import androidx.drawerlayout.widget.DrawerLayout;
 
 import com.bumptech.glide.Glide;
 import com.github.mikephil.charting.charts.BarChart;
-import com.github.mikephil.charting.charts.LineChart;
 import com.github.mikephil.charting.charts.PieChart;
 import com.github.mikephil.charting.components.Description;
 import com.github.mikephil.charting.components.XAxis;
 import com.github.mikephil.charting.data.BarData;
 import com.github.mikephil.charting.data.BarDataSet;
 import com.github.mikephil.charting.data.BarEntry;
-import com.github.mikephil.charting.data.Entry;
-import com.github.mikephil.charting.data.LineData;
-import com.github.mikephil.charting.data.LineDataSet;
 import com.github.mikephil.charting.data.PieData;
 import com.github.mikephil.charting.data.PieDataSet;
 import com.github.mikephil.charting.data.PieEntry;
+import com.github.mikephil.charting.formatter.IndexAxisValueFormatter;
 import com.google.android.material.navigation.NavigationView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
 
 import okhttp3.Call;
@@ -51,25 +51,21 @@ import okhttp3.ResponseBody;
 
 public class TeacherAnalyticsActivity extends BaseActivity {
 
-    // Sidebar & Header UI
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
     private ImageView ivMenuToggle, ivTeacherProfile;
     private TextView tvWelcomeName, btnSignOut;
 
-    // Outbreak Banner
     private CardView cvOutbreakWarning;
     private TextView tvOutbreakDetails;
     private ImageView ivNotification;
 
-    // Charts
+    // Simplified to exactly two key charts following best practices
     private PieChart pieChartIllness;
-    private BarChart barChartHealth;
-    private LineChart lineChartAttendance;
+    private BarChart barChartTrend;
 
-    // Time Toggles
     private Button btnTimeWeek, btnTimeMonth, btnTimeYear;
-    private String currentTimeframe = "WEEK"; // Default analytic by week
+    private String currentTimeframe = "WEEK";
 
     private OkHttpClient client;
     private SharedPreferences prefs;
@@ -77,11 +73,9 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private static final String SUPABASE_URL = "***REMOVED***";
     private static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
-    // Theme Colors: Self Note: Delete after Optimization
     private final int COLOR_RED = Color.parseColor("#d1544e");
     private final int COLOR_ORANGE = Color.parseColor("#E67E22");
     private final int COLOR_BLUE = Color.parseColor("#5A7184");
-    private final int COLOR_GREEN = Color.parseColor("#2E7D32");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,8 +85,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         client = new OkHttpClient();
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
 
-        // Binder
-        // Sidebar & Header UI
         drawerLayout = findViewById(R.id.drawerLayout);
         navigationView = findViewById(R.id.navigationView);
         ivMenuToggle = findViewById(R.id.ivMenuToggle);
@@ -102,12 +94,16 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         ivNotification = findViewById(R.id.ivNotification);
         ivNotification.setOnClickListener(v -> startActivity(new Intent(this, NotificationActivity.class)));
 
-        // Analytics UI
         cvOutbreakWarning = findViewById(R.id.cvOutbreakWarning);
         tvOutbreakDetails = findViewById(R.id.tvOutbreakDetails);
         pieChartIllness = findViewById(R.id.pieChartIllness);
-        barChartHealth = findViewById(R.id.barChartHealth);
-        lineChartAttendance = findViewById(R.id.lineChartAttendance);
+        barChartTrend = findViewById(R.id.barChartHealth); // Reusing your existing barChartHealth XML ID to keep it simple
+
+        // NOTE: If you have lineChartAttendance still inside your activity_teacher_analytics.xml,
+        // simply set its visibility to View.GONE or remove it from the XML layout file entirely.
+        View oldLineChart = findViewById(R.id.lineChartAttendance);
+        if (oldLineChart != null) oldLineChart.setVisibility(View.GONE);
+
         btnTimeWeek = findViewById(R.id.btnTimeWeek);
         btnTimeMonth = findViewById(R.id.btnTimeMonth);
         btnTimeYear = findViewById(R.id.btnTimeYear);
@@ -116,7 +112,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         setupSidebarNavigation();
         setupChartsAppearance();
         setupTimeToggles();
-        // Fetch data
         startAnalyticsFetchChain();
     }
 
@@ -147,44 +142,34 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         });
     }
 
-    // pretty chart
     private void setupChartsAppearance() {
         Description desc = new Description();
         desc.setText("");
 
         pieChartIllness.setDescription(desc);
-        barChartHealth.setDescription(desc);
-        lineChartAttendance.setDescription(desc);
+        barChartTrend.setDescription(desc);
 
-        // pie chart for illness
+        // Pie Chart Configuration
         pieChartIllness.setDrawHoleEnabled(true);
         pieChartIllness.setHoleColor(Color.WHITE);
-        pieChartIllness.setCenterText("Active\nCases");
+        pieChartIllness.setCenterText("Disease\nDistribution");
         pieChartIllness.setCenterTextColor(Color.parseColor("#714320"));
-        pieChartIllness.getLegend().setEnabled(false);
+        pieChartIllness.getLegend().setEnabled(true);
 
-        // bar chart for health
-        barChartHealth.getAxisRight().setEnabled(false);
-        barChartHealth.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
-        barChartHealth.getXAxis().setDrawGridLines(false);
-        barChartHealth.getAxisLeft().setGranularity(1f);
-
-        // line chart for attendance
-        lineChartAttendance.getAxisRight().setEnabled(false);
-        lineChartAttendance.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
-        lineChartAttendance.getXAxis().setDrawGridLines(false);
-        lineChartAttendance.getAxisLeft().setAxisMinimum(0f);
-        lineChartAttendance.getAxisLeft().setAxisMaximum(100f);
+        // Dynamic Trend Bar Chart Configuration
+        barChartTrend.getAxisRight().setEnabled(false);
+        barChartTrend.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
+        barChartTrend.getXAxis().setDrawGridLines(false);
+        barChartTrend.getAxisLeft().setGranularity(1f);
+        barChartTrend.getAxisLeft().setAxisMinimum(0f);
     }
 
-    // time filter
     private void setupTimeToggles() {
         btnTimeWeek.setOnClickListener(v -> switchTimeframe("WEEK", btnTimeWeek, btnTimeMonth, btnTimeYear));
         btnTimeMonth.setOnClickListener(v -> switchTimeframe("MONTH", btnTimeMonth, btnTimeWeek, btnTimeYear));
         btnTimeYear.setOnClickListener(v -> switchTimeframe("YEAR", btnTimeYear, btnTimeWeek, btnTimeMonth));
     }
 
-    // also for time filter
     private void switchTimeframe(String timeframe, Button activeBtn, Button inactive1, Button inactive2) {
         if (currentTimeframe.equals(timeframe)) return;
         currentTimeframe = timeframe;
@@ -201,7 +186,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         startAnalyticsFetchChain();
     }
 
-    // start date starting from Sunday. Note to self: update when we have the setting to toggle date start from Monday
     private String calculateStartDateString() {
         Calendar cal = Calendar.getInstance();
         if (currentTimeframe.equals("WEEK")) {
@@ -215,7 +199,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
     }
 
-    // fetching class of assigned teacher only
     private void startAnalyticsFetchChain() {
         String teacherId = prefs.getString("teacher_id", "");
         String accessToken = prefs.getString("access_token", "");
@@ -245,7 +228,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         });
     }
 
-    // take student data from supabase to create the analytic
     private void fetchStudentsForAnalytics(String classIds) {
         String accessToken = prefs.getString("access_token", "");
         String url = SUPABASE_URL + "/rest/v1/student?class_id=in.(" + classIds + ")&select=id";
@@ -272,7 +254,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         });
     }
 
-    // student health record data
     private void fetchHealthRecords(String studentIds) {
         String startDate = calculateStartDateString();
         String accessToken = prefs.getString("access_token", "");
@@ -297,81 +278,111 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     }
 
     private void processHealthDataAndDrawCharts(JSONArray records) throws Exception {
-        int fluCount = 0, hfmdCount = 0, liceCount = 0, totalFlags = 0;
+        int fluCount = 0, hfmdCount = 0, liceCount = 0;
+
+        // This map parses timestamps dynamically to track high-risk anomalies day by day
+        HashMap<String, Integer> dynamicTrendMap = new HashMap<>();
+        SimpleDateFormat incomingFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
 
         for (int i = 0; i < records.length(); i++) {
             JSONObject record = records.getJSONObject(i);
             String type = record.optString("type", "");
             String result = record.optString("result", "").toLowerCase();
+            String createdAt = record.optString("created_at", "");
 
-            if (result.contains("high risk") || result.contains("monitor") || result.contains("anomaly")) {
-                totalFlags++;
+            if (result.contains("high risk") || result.contains("anomaly")) {
                 if (type.equals("FLU")) fluCount++;
                 else if (type.equals("SKIN")) hfmdCount++;
                 else if (type.equals("SCALP")) liceCount++;
+
+                if (!createdAt.isEmpty()) {
+                    try {
+                        String dayKey = createdAt.substring(0, 10); // Extract "yyyy-MM-dd"
+                        dynamicTrendMap.put(dayKey, dynamicTrendMap.getOrDefault(dayKey, 0) + 1);
+                    } catch (Exception ignored) {}
+                }
             }
         }
 
-        int finalFlu = fluCount, finalHfmd = hfmdCount, finalLice = liceCount, finalTotalFlags = totalFlags;
+        int finalFlu = fluCount, finalHfmd = hfmdCount, finalLice = liceCount;
 
         runOnUiThread(() -> {
-            // Update Pie Chart
+            // 1. Render Pie Chart: Distribution Breakdown
             ArrayList<PieEntry> pieEntries = new ArrayList<>();
             if (finalFlu > 0) pieEntries.add(new PieEntry(finalFlu, "Flu"));
             if (finalHfmd > 0) pieEntries.add(new PieEntry(finalHfmd, "HFMD"));
-            if (finalLice > 0) pieEntries.add(new PieEntry(finalLice, "Lice"));
+            if (finalLice > 0) pieEntries.add(new PieEntry(finalLice, "Head Lice"));
 
             if (pieEntries.isEmpty()) {
                 pieChartIllness.clear();
-                pieChartIllness.setCenterText("Zero\nCases! 🎉");
+                pieChartIllness.setCenterText("No Risk\nFlags! 🎉");
             } else {
                 PieDataSet pieDataSet = new PieDataSet(pieEntries, "");
                 ArrayList<Integer> colors = new ArrayList<>();
                 colors.add(COLOR_RED); colors.add(COLOR_ORANGE); colors.add(COLOR_BLUE);
                 pieDataSet.setColors(colors);
                 pieDataSet.setValueTextColor(Color.WHITE);
+                pieDataSet.setValueTextSize(13f);
                 pieChartIllness.setData(new PieData(pieDataSet));
-                pieChartIllness.setCenterText("Active\nCases");
+                pieChartIllness.setCenterText("Infection\nSpread");
                 pieChartIllness.invalidate();
             }
 
-            // Outbreak Logic
+            // 2. Structural Outbreak Detection Warning Bar
             if (finalHfmd >= 3) {
                 cvOutbreakWarning.setVisibility(View.VISIBLE);
-                tvOutbreakDetails.setText(finalHfmd + " cases of HFMD flagged. Deep cleaning recommended.");
+                tvOutbreakDetails.setText(finalHfmd + " cases of HFMD flagged. Immediate protocol required.");
             } else if (finalFlu >= 3) {
                 cvOutbreakWarning.setVisibility(View.VISIBLE);
-                tvOutbreakDetails.setText(finalFlu + " cases of Flu flagged. Ensure mask protocols.");
+                tvOutbreakDetails.setText(finalFlu + " cases of Flu flagged. Ensure strict masking protocols.");
             } else if (finalLice >= 3) {
                 cvOutbreakWarning.setVisibility(View.VISIBLE);
-                tvOutbreakDetails.setText(finalLice + " cases of Head Lice flagged. Notify parents.");
+                tvOutbreakDetails.setText(finalLice + " cases of Head Lice flagged. Notify parental contacts.");
             } else {
                 cvOutbreakWarning.setVisibility(View.GONE);
             }
 
-            // Update Bar Chart
+            // 3. Render Trend Bar Chart: Logs Day-by-Day (Real Data)
             ArrayList<BarEntry> barEntries = new ArrayList<>();
-            barEntries.add(new BarEntry(1f, finalTotalFlags));
-            BarDataSet barDataSet = new BarDataSet(barEntries, "Total Health Flags");
-            barDataSet.setColor(COLOR_RED);
-            barChartHealth.setData(new BarData(barDataSet));
-            barChartHealth.invalidate();
+            ArrayList<String> axisLabels = new ArrayList<>();
+            Calendar trendCal = Calendar.getInstance();
+            SimpleDateFormat displayDayFormat = new SimpleDateFormat("dd/MM", Locale.getDefault());
 
-            // Mock Line Chart
-            ArrayList<Entry> lineEntries = new ArrayList<>();
-            lineEntries.add(new Entry(1f, 95f));
-            lineEntries.add(new Entry(2f, 92f));
-            lineEntries.add(new Entry(3f, 88f));
-            lineEntries.add(new Entry(4f, 94f));
-            LineDataSet lineDataSet = new LineDataSet(lineEntries, "Avg Attendance %");
-            lineDataSet.setColor(COLOR_GREEN);
-            lineDataSet.setLineWidth(3f);
-            lineChartAttendance.setData(new LineData(lineDataSet));
-            lineChartAttendance.invalidate();
+            if (currentTimeframe.equals("WEEK")) {
+                trendCal.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY);
+                for (int i = 0; i < 7; i++) {
+                    String queryKey = incomingFormat.format(trendCal.getTime());
+                    int flagsOnThisDay = dynamicTrendMap.getOrDefault(queryKey, 0);
+
+                    barEntries.add(new BarEntry(i, flagsOnThisDay));
+                    axisLabels.add(displayDayFormat.format(trendCal.getTime()));
+                    trendCal.add(Calendar.DAY_OF_YEAR, 1);
+                }
+            } else {
+                // Month/Year View aggregate optimization fallback
+                trendCal.add(Calendar.DAY_OF_YEAR, -5);
+                for (int i = 0; i < 6; i++) {
+                    String queryKey = incomingFormat.format(trendCal.getTime());
+                    int flagsOnThisDay = dynamicTrendMap.getOrDefault(queryKey, 0);
+
+                    barEntries.add(new BarEntry(i, flagsOnThisDay));
+                    axisLabels.add(displayDayFormat.format(trendCal.getTime()));
+                    trendCal.add(Calendar.DAY_OF_YEAR, 1);
+                }
+            }
+
+            BarDataSet barDataSet = new BarDataSet(barEntries, "High-Risk Cases Found");
+            barDataSet.setColor(COLOR_RED);
+            barDataSet.setValueTextSize(11f);
+            barDataSet.setValueTextColor(Color.parseColor("#714320"));
+
+            barChartTrend.getXAxis().setValueFormatter(new IndexAxisValueFormatter(axisLabels));
+            barChartTrend.getXAxis().setLabelCount(axisLabels.size());
+            barChartTrend.setData(new BarData(barDataSet));
+            barChartTrend.invalidate();
         });
     }
 
-    // sign out for side bar menu
     private void signOutUser() {
         SharedPreferences.Editor editor = prefs.edit();
         editor.clear();

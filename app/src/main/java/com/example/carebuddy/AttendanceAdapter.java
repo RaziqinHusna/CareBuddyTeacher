@@ -1,9 +1,12 @@
 package com.example.carebuddy;
 
 import android.content.Context;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.RadioGroup;
@@ -36,7 +39,7 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
 
         holder.tvAttName.setText(student.getFullName());
 
-        // Glide image loading with encoding fix
+        // Glide image loading with encoding fix (Kept from your original code)
         if (student.getImageUrl() != null && !student.getImageUrl().trim().isEmpty()) {
             String safeUrl = student.getImageUrl().replace(" ", "%20");
             Glide.with(context).load(safeUrl).placeholder(R.drawable.ic_default_person).circleCrop().into(holder.ivAttPhoto);
@@ -44,41 +47,70 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
             Glide.with(context).load(R.drawable.ic_default_person).into(holder.ivAttPhoto);
         }
 
-        // prevent radio button recycling bugs
+        // Clean listeners to prevent RecyclerView recycling bugs
         holder.rgAttendance.setOnCheckedChangeListener(null);
-        holder.etRemarks.setOnFocusChangeListener(null);
 
-        // dynamic field visibility: remarks only appear for Late/Absent status
+        // Dynamic visibility updates: REMOVED "Late", handling Present vs Absent
         String status = student.getStatus();
         if (status.equals("Present")) {
             holder.rgAttendance.check(R.id.rbPresent);
             holder.etRemarks.setVisibility(View.GONE);
-        } else if (status.equals("Absent") || status.equals("Late")) {
-            holder.rgAttendance.check(status.equals("Absent") ? R.id.rbAbsent : R.id.rbLate);
+            holder.layoutMcUpload.setVisibility(View.GONE);
+        } else if (status.equals("Absent")) {
+            holder.rgAttendance.check(R.id.rbAbsent);
             holder.etRemarks.setVisibility(View.VISIBLE);
+            holder.layoutMcUpload.setVisibility(View.VISIBLE); // Show MC upload container
         } else {
             holder.rgAttendance.clearCheck();
             holder.etRemarks.setVisibility(View.GONE);
+            holder.layoutMcUpload.setVisibility(View.GONE);
         }
 
+        // Set text safely
         holder.etRemarks.setText(student.getRemarks() != null ? student.getRemarks() : "");
 
-        // handle attendance state changes
+        // Immediate dynamic text updates instead of waiting for focus-lost (Crucial for fast submit tapping)
+        if (holder.etRemarks.getTag() instanceof TextWatcher) {
+            holder.etRemarks.removeTextChangedListener((TextWatcher) holder.etRemarks.getTag());
+        }
+        TextWatcher remarksWatcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                student.setRemarks(s.toString().trim());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+        holder.etRemarks.addTextChangedListener(remarksWatcher);
+        holder.etRemarks.setTag(remarksWatcher);
+
+        // Handle radio button attendance changes
         holder.rgAttendance.setOnCheckedChangeListener((group, checkedId) -> {
             if (checkedId == R.id.rbPresent) {
                 student.setStatus("Present");
                 holder.etRemarks.setVisibility(View.GONE);
+                holder.layoutMcUpload.setVisibility(View.GONE);
                 student.setRemarks("");
                 holder.etRemarks.setText("");
-            } else if (checkedId == R.id.rbAbsent || checkedId == R.id.rbLate) {
-                student.setStatus(checkedId == R.id.rbAbsent ? "Absent" : "Late");
+                student.setMcFileUri(null); // Clear MC if marked present
+            } else if (checkedId == R.id.rbAbsent) {
+                student.setStatus("Absent");
                 holder.etRemarks.setVisibility(View.VISIBLE);
+                holder.layoutMcUpload.setVisibility(View.VISIBLE);
             }
         });
 
-        // save typed remarks to model when focus is lost
-        holder.etRemarks.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) student.setRemarks(holder.etRemarks.getText().toString().trim());
+        // Dynamic file-selection description handling
+        if (student.getMcFileUri() != null) {
+            holder.tvMcStatus.setText("MC: " + student.getMcFileUri().getLastPathSegment());
+        } else {
+            holder.tvMcStatus.setText("No document uploaded");
+        }
+
+        // Click trigger mapping back to Activity instance intents
+        holder.btnUploadMc.setOnClickListener(v -> {
+            if (context instanceof AttendanceActivity) {
+                ((AttendanceActivity) context).openFilePickerForStudent(position);
+            }
         });
     }
 
@@ -88,10 +120,12 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
     public List<AttendanceStudentModel> getStudentList() { return studentList; }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
-        TextView tvAttName;
+        TextView tvAttName, tvMcStatus;
         ImageView ivAttPhoto;
         RadioGroup rgAttendance;
         EditText etRemarks;
+        Button btnUploadMc;
+        View layoutMcUpload;
 
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -99,6 +133,11 @@ public class AttendanceAdapter extends RecyclerView.Adapter<AttendanceAdapter.Vi
             ivAttPhoto = itemView.findViewById(R.id.ivAttPhoto);
             rgAttendance = itemView.findViewById(R.id.rgAttendance);
             etRemarks = itemView.findViewById(R.id.etRemarks);
+
+            // New UI element bindings matching the XML layout injects
+            btnUploadMc = itemView.findViewById(R.id.btnUploadMc);
+            tvMcStatus = itemView.findViewById(R.id.tvMcStatus);
+            layoutMcUpload = itemView.findViewById(R.id.layoutMcUpload);
         }
     }
 }
