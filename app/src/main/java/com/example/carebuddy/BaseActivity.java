@@ -250,23 +250,35 @@ public class BaseActivity extends AppCompatActivity {
             payload.put("priority", "URGENT");
             payload.put("is_read", false);
 
+            // Dynamically fetch and append kindergarten_id for multi-role admin queries
+            String savedKindergartenId = prefs.getString("kindergarten_id", null);
+            if (savedKindergartenId != null && !savedKindergartenId.trim().isEmpty()) {
+                payload.put("kindergarten_id", savedKindergartenId);
+            }
+
             RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json"));
             Request req = new Request.Builder()
                     .url(SUPABASE_URL + "/rest/v1/notifications")
                     .post(body)
                     .addHeader("apikey", SUPABASE_ANON_KEY)
                     .addHeader("Authorization", "Bearer " + token)
+                    // Bypasses the HTTP 409 unique constraint issue by merging identical rows
+                    .addHeader("Prefer", "resolution=merge-duplicates")
                     .build();
 
             client.newCall(req).enqueue(new Callback() {
                 @Override
-                public void onResponse(Call call, Response response) {
+                public void onResponse(Call call, Response response) throws IOException {
                     if (response.isSuccessful()) {
-                        // Refresh the dot on the current page immediately!
+                        Log.d("CAREBUDDY_BASE", "Notification synced successfully (or duplicate merged)");
                         runOnUiThread(() -> updateDotVisibility(true));
+                    } else {
+                        Log.e("CAREBUDDY_BASE", "Push failed code: " + response.code() + " body: " + response.body().string());
                     }
                 }
-                @Override public void onFailure(Call call, IOException e) {}
+                @Override public void onFailure(Call call, IOException e) {
+                    Log.e("CAREBUDDY_BASE", "Network failure on notification push", e);
+                }
             });
         } catch (Exception e) { e.printStackTrace(); }
     }

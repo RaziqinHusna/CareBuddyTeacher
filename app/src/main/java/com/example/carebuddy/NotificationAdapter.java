@@ -75,6 +75,10 @@ public class NotificationAdapter extends RecyclerView.Adapter<NotificationAdapte
             holder.btnAction.setVisibility(View.VISIBLE);
             holder.btnAction.setText("VIEW CLASS →");
         }
+        else {
+            // Fallback default catch-all to prevent any bleeding issues entirely
+            holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#94A3B8")); // Neutral Grey
+        }
 
         // --- CLICK LOGIC ---
         holder.itemView.setOnClickListener(v -> {

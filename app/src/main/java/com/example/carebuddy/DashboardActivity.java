@@ -409,14 +409,74 @@ public class DashboardActivity extends BaseActivity {
     private void checkFridayReminder(int totalPending) {
         Calendar calendar = Calendar.getInstance();
         int dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK);
-        String todayKey = "reminded_friday_" + getTodayDateString();
-        boolean alreadyReminded = prefs.getBoolean(todayKey, false);
+        String todayStr = getTodayDateString();
+        String alertKey = "friday_notif_sent_" + todayStr;
+        boolean alreadySent = prefs.getBoolean(alertKey, false);
 
-        if (dayOfWeek == Calendar.FRIDAY && totalPending > 0 && !alreadyReminded) {
-            // Updated call to only pass count
+        // Triggers explicitly on Friday if any child health checks are missing for the week
+        if (dayOfWeek == Calendar.FRIDAY && totalPending > 0 && !alreadySent) {
+            // 1. Fire the custom visual pop-up modal on login/screen layout initialization
             showCustomSystemDialog(String.valueOf(totalPending));
-            prefs.edit().putBoolean(todayKey, true).apply();
+
+            // 2. Build explicit content string configurations to match your app standard
+            String title = "Pending Weekly Health Checks";
+            String message = "You have " + totalPending + " student health checks remaining for this week. Please finish them before the weekend.";
+
+            // 3. Write record row directly to Supabase to update notification counts and the main Bell dot
+            pushFridayAlertToCloud(title, message);
+
+            // Prevent multiple network execution requests or spam loops within the current tracking session day
+            prefs.edit().putBoolean(alertKey, true).apply();
         }
+    }
+
+    private void pushFridayAlertToCloud(String title, String message) {
+        String teacherId = prefs.getString("teacher_id", "");
+        String accessToken = prefs.getString("access_token", "");
+        String savedKindergartenId = prefs.getString("kindergarten_id", "");
+
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("teacher_id", teacherId);
+            payload.put("title", title);
+            payload.put("message", message);
+            payload.put("type", "SYSTEM");
+            payload.put("priority", "NORMAL");
+            payload.put("is_read", false);
+
+            if (savedKindergartenId != null && !savedKindergartenId.trim().isEmpty()) {
+                payload.put("kindergarten_id", savedKindergartenId);
+            }
+
+            okhttp3.RequestBody body = okhttp3.RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            Request request = new Request.Builder()
+                    .url(SUPABASE_URL + "/rest/v1/notifications")
+                    .post(body)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + accessToken)
+                    .addHeader("Prefer", "resolution=merge-duplicates") // Merge-duplicates constraint bypass protection
+                    .build();
+
+            client.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    if (response.isSuccessful()) {
+                        Log.d("CAREBUDDY_FRIDAY", "Friday checklist notification synced to database successfully.");
+                        // Force update local layout view layer notification elements immediately
+                        runOnUiThread(() -> {
+                            if (findViewById(R.id.vNotificationDot) != null) {
+                                findViewById(R.id.vNotificationDot).setVisibility(View.VISIBLE);
+                            }
+                        });
+                    } else {
+                        Log.e("CAREBUDDY_FRIDAY", "Failed syncing Friday checklist notification: " + response.code());
+                    }
+                }
+                @Override public void onFailure(Call call, IOException e) {
+                    Log.e("CAREBUDDY_FRIDAY", "Network connectivity exception routing reminder alerts", e);
+                }
+            });
+        } catch (Exception e) { e.printStackTrace(); }
     }
 
 

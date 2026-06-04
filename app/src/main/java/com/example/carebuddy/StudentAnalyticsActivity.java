@@ -167,6 +167,7 @@ public class StudentAnalyticsActivity extends BaseActivity {
         String currentYear = new SimpleDateFormat("yyyy", Locale.getDefault()).format(new Date());
         String accessToken = prefs.getString("access_token", "");
 
+        // Correctly queries records starting from Jan 1st of the current calendar year
         String url = SUPABASE_URL + "/rest/v1/attendance?student_id=eq." + studentId + "&date=gte." + currentYear + "-01-01&select=status";
         Request request = new Request.Builder()
                 .url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
@@ -177,7 +178,6 @@ public class StudentAnalyticsActivity extends BaseActivity {
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                // THE FIX: Try/Finally Block to close OkHttp stream and stop memory leaks
                 try (ResponseBody responseBody = response.body()) {
                     if (response.isSuccessful() && responseBody != null) {
                         JSONArray jsonArray = new JSONArray(responseBody.string());
@@ -186,13 +186,15 @@ public class StudentAnalyticsActivity extends BaseActivity {
 
                         for (int i = 0; i < totalDays; i++) {
                             String status = jsonArray.getJSONObject(i).optString("status");
-                            if (status.equals("Present") || status.equals("Late")) attendedDays++;
+                            if (status.equalsIgnoreCase("Present") || status.equalsIgnoreCase("Late")) {
+                                java.lang.Boolean.valueOf(true);
+                                attendedDays++;
+                            }
                         }
 
-                        if (totalDays > 0) {
-                            int percentage = (int) (((float) attendedDays / totalDays) * 100);
-                            runOnUiThread(() -> tvAttendanceRate.setText(percentage + "%"));
-                        }
+                        // Protect layout views against division by zero parameters
+                        final int percentage = (totalDays == 0) ? 100 : (int) (((float) attendedDays / totalDays) * 100);
+                        runOnUiThread(() -> tvAttendanceRate.setText(percentage + "%"));
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -202,9 +204,13 @@ public class StudentAnalyticsActivity extends BaseActivity {
     }
 
     private void fetchHealthReceipts() {
+        String currentYear = new SimpleDateFormat("yyyy", Locale.getDefault()).format(new Date());
         String accessToken = prefs.getString("access_token", "");
 
-        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=eq." + studentId + "&order=created_at.desc";
+        // FIX: Added chronological timestamp boundaries to ensure flag counts filter strictly YTD
+        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=eq." + studentId +
+                "&created_at=gte." + currentYear + "-01-01T00:00:00.000Z&order=created_at.desc";
+
         Request request = new Request.Builder()
                 .url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
@@ -216,7 +222,6 @@ public class StudentAnalyticsActivity extends BaseActivity {
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                // THE FIX: Try/Finally Block to close OkHttp stream and stop memory leaks
                 try (ResponseBody responseBody = response.body()) {
                     if (response.isSuccessful() && responseBody != null) {
                         JSONArray jsonArray = new JSONArray(responseBody.string());
@@ -243,6 +248,7 @@ public class StudentAnalyticsActivity extends BaseActivity {
                                 formattedDate = displayFormat.format(rawDateObj);
                             } catch (Exception ignored) {}
 
+                            // Bounded count accurately records anomaly statuses logged this year
                             if (result.toLowerCase().contains("high risk") || result.toLowerCase().contains("monitor") || result.toLowerCase().contains("anomaly")) {
                                 flagCount++;
                             }

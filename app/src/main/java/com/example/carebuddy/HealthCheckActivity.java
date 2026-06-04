@@ -1,12 +1,15 @@
 package com.example.carebuddy;
 
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -61,6 +64,7 @@ import java.nio.MappedByteBuffer;
 
 public class HealthCheckActivity extends BaseActivity {
 
+    private String globalParent1Phone = "";
     private ImageView ivHCBack, ivHCProfilePhoto;
     private TextView tvHCName, tvHCMyKid, tvHCHealthIssue, tvHCParent1Details, tvHCParent2Details;
     private Button btnScalpScan, btnSkinScan, btnFluCheck;
@@ -553,7 +557,6 @@ public class HealthCheckActivity extends BaseActivity {
             String finalDiagnosis = aiDiagnosis;
             boolean isClearFromAI = aiDiagnosis.equalsIgnoreCase("Clear") || aiDiagnosis.equalsIgnoreCase("Healthy Scalp");
 
-            // RISK MATRIX LOGIC
             if (scanType.equals("SKIN")) {
                 if (isQ1Checked) {
                     finalDiagnosis = "High Risk: HFMD Symptoms Verified";
@@ -574,8 +577,13 @@ public class HealthCheckActivity extends BaseActivity {
 
             Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show();
             uploadImageAndSaveRecord(filePath, scanType, finalDiagnosis, confidenceScore);
+            dialog.dismiss();
 
-            dialog.dismiss(); // Close dialog after save
+            // FYP FEATURE TRIGGER: Redirect if High Risk condition is met
+            if (finalDiagnosis.contains("High Risk")) {
+                String diseaseName = scanType.equals("SCALP") ? "Head Lice" : "HFMD (Hand, Foot, and Mouth Disease)";
+                promptWhatsAppRedirection(tvHCName.getText().toString().trim(), diseaseName);
+            }
         });
 
         // Handle Rescan Button
@@ -586,6 +594,65 @@ public class HealthCheckActivity extends BaseActivity {
 
         dialog.setCancelable(false);
         dialog.show();
+    }
+
+    private void promptWhatsAppRedirection(String studentName, String diseaseName) {
+        if (globalParent1Phone == null || globalParent1Phone.isEmpty() || globalParent1Phone.equals("N/A")) {
+            Toast.makeText(this, "Cannot open WhatsApp: Parent contact missing.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        String standardizedPhone = globalParent1Phone.trim().replace("-", "").replace(" ", "");
+        if (standardizedPhone.startsWith("0")) {
+            standardizedPhone = "6" + standardizedPhone;
+        }
+
+        String parentNameStr = tvP1Name.getText().toString().trim();
+        String safeParentName = (!parentNameStr.isEmpty() && !parentNameStr.equals("N/A")) ? parentNameStr : "Parent";
+
+        // Structured message template using exact formatting criteria
+        String messageTemplate = "Dear *" + safeParentName + "*,\n\n" +
+                "your child, *" + studentName + "*, is flagged with potential symptom of *" + diseaseName + "*. " +
+                "for the health and safety of all children, please *collect your child from the kindergarten and seek medical attention IMMEDIATELY.* " +
+                "Your child is currently being quarantined to prevent the risk of the disease spreading.\n\n" +
+                "Thank you for your attention.\n\n" +
+                "_CareBuddy_";
+
+        String finalPhone = standardizedPhone;
+
+        runOnUiThread(() -> {
+            Dialog dialog = new Dialog(this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            dialog.setContentView(R.layout.dialog_whatsapp_redirect);
+
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+
+            Button btnConfirm = dialog.findViewById(R.id.btnConfirmWhatsApp);
+
+
+            if (btnConfirm != null) {
+                btnConfirm.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    try {
+                        String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
+                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl));
+                        intent.setPackage("com.whatsapp");
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)));
+                    }
+                });
+            }
+
+            dialog.setCancelable(false);
+            if (!isFinishing() && !isDestroyed()) {
+                dialog.show();
+            }
+        });
     }
 
     protected void onCreate(Bundle savedInstanceState) {
@@ -676,6 +743,9 @@ public class HealthCheckActivity extends BaseActivity {
         btnFluCheck.setOnClickListener(v -> {
             Intent intent = new Intent(HealthCheckActivity.this, FluCheckActivity.class);
             intent.putExtra("STUDENT_ID", studentId);
+            intent.putExtra("STUDENT_NAME", tvHCName.getText().toString().trim());
+            intent.putExtra("PARENT_PHONE", globalParent1Phone); // <-- Send the number along!
+            intent.putExtra("PARENT_NAME", tvP1Name.getText().toString().trim()); // <-- Add this line!
             startActivity(intent);
         });
 
@@ -694,6 +764,7 @@ public class HealthCheckActivity extends BaseActivity {
         fetchYearlyAttendance();
         fetchTodayStatus();
         fetchWeeklyHealthChecks();
+        fetchYearlyHealthIssuesCount();
     }
 
     @Override
@@ -737,6 +808,63 @@ public class HealthCheckActivity extends BaseActivity {
                     } catch (Exception e) {
                         Log.e("CAREBUDDY_CLASS", "JSON Parse Error", e);
                     }
+                }
+            }
+        });
+    }
+
+    private void fetchYearlyHealthIssuesCount() {
+        if (studentId == null) return;
+
+        // Reset tracking boundaries on the first day of every year dynamically
+        String currentYearStr = new SimpleDateFormat("yyyy", Locale.getDefault()).format(new Date());
+        String trackingStartDate = currentYearStr + "-01-01T00:00:00.000Z";
+
+        String accessToken = prefs.getString("access_token", "");
+        String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
+
+        // Query criteria selects high risk variables since Jan 1st
+        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=eq." + studentId +
+                "&result=ilike.*high%20risk*&created_at=gte." + trackingStartDate + "&select=id";
+
+        Request request = new Request.Builder()
+                .url(url)
+                .addHeader("apikey", SUPABASE_ANON_KEY)
+                .addHeader("Authorization", "Bearer " + validAuthToken)
+                .build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) { Log.e("CAREBUDDY_ANALYTICS", "Failed to reach health counters"); }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                if (response.isSuccessful() && response.body() != null) {
+                    try {
+                        JSONArray incidentsArray = new JSONArray(response.body().string());
+                        int criticalIncidentCount = incidentsArray.length();
+
+                        runOnUiThread(() -> {
+                            // Find the custom layout widget inside your CardView container stack
+                            TextView tvYearlyHealthIssues = findViewById(R.id.layoutStatsRow)
+                                    .findViewWithTag("yearly_health_count_text");
+
+                            // Fallback programmatically finding it by matching its index row constraints if a tag isn't declared
+                            if (tvYearlyHealthIssues == null) {
+                                // Direct lookup via standard layout casting hierarchies
+                                android.widget.LinearLayout statsLayout = findViewById(R.id.layoutStatsRow);
+                                if (statsLayout != null && statsLayout.getChildCount() > 1) {
+                                    androidx.cardview.widget.CardView issuesCard = (androidx.cardview.widget.CardView) statsLayout.getChildAt(1);
+                                    android.widget.LinearLayout innerLayout = (android.widget.LinearLayout) issuesCard.getChildAt(0);
+                                    tvYearlyHealthIssues = (TextView) innerLayout.getChildAt(1);
+                                }
+                            }
+
+                            if (tvYearlyHealthIssues != null) {
+                                tvYearlyHealthIssues.setText(criticalIncidentCount + " times");
+                            }
+                        });
+                    } catch (Exception e) { e.printStackTrace(); }
                 }
             }
         });
@@ -1002,35 +1130,33 @@ public class HealthCheckActivity extends BaseActivity {
                     try {
                         JSONArray jsonArray = new JSONArray(response.body().string());
 
-                        if (jsonArray.length() > 0) {
-                            // Parse the JSON safely on the background thread
-                            JSONObject firstRecord = jsonArray.getJSONObject(0);
-                            String finalStatus = firstRecord.optString("status", "None");
+                        runOnUiThread(() -> {
+                            if (jsonArray.length() > 0) {
+                                JSONObject firstRecord = jsonArray.optJSONObject(0);
+                                String finalStatus = firstRecord != null ? firstRecord.optString("status", "None") : "None";
 
-                            // Pass the final string into the UI thread
-                            runOnUiThread(() -> {
                                 cvStatusPill.setVisibility(android.view.View.VISIBLE);
 
-                                if (finalStatus.equals("Present")) {
+                                if (finalStatus.equalsIgnoreCase("Present")) {
                                     cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#E8F5E9")); // Light Green
                                     tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#2E7D32")); // Dark Green
                                     tvTodayStatus.setText("✅ Present");
-                                } else if (finalStatus.equals("Late")) {
-                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#FFF3E0")); // Light Orange
-                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#E65100")); // Dark Orange
-                                    tvTodayStatus.setText("⏳ Late");
-                                } else if (finalStatus.equals("Absent")) {
+                                } else if (finalStatus.equalsIgnoreCase("Absent")) {
                                     cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#FFEBEE")); // Light Red
                                     tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#C62828")); // Dark Red
                                     tvTodayStatus.setText("❌ Absent");
-                                } else {
+                                }
+                                else {
                                     cvStatusPill.setVisibility(android.view.View.GONE);
                                 }
-                            });
-                        } else {
-                            // Not taken yet today
-                            runOnUiThread(() -> cvStatusPill.setVisibility(android.view.View.GONE));
-                        }
+                            } else {
+                                // No attendance has been recorded for this student yet today
+                                cvStatusPill.setVisibility(android.view.View.VISIBLE);
+                                cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#F1F5F9")); // Light Grey
+                                tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#64748B")); // Slate Grey
+                                tvTodayStatus.setText("⚪ Unmarked");
+                            }
+                        });
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -1038,6 +1164,7 @@ public class HealthCheckActivity extends BaseActivity {
             }
         });
     }
+
     // CAMERA LOGIC
     private void dispatchTakePictureIntent() {
         Intent takePictureIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
@@ -1172,11 +1299,13 @@ public class HealthCheckActivity extends BaseActivity {
 
                             String p1Name = studentData.optString("parent1_name", "N/A");
                             String p1Phone = studentData.optString("parent1_phone", "N/A");
-                            String p1Email = studentData.optString("parent1_email", "N/A");
+                            String rawP1Email = studentData.optString("parent1_email", "N/A");
+                            String p1Email = (rawP1Email.isEmpty() || rawP1Email.equalsIgnoreCase("null")) ? "N/A" : rawP1Email;
 
-                            String p2Name = studentData.optString("parent2_name", "");
+                            String p2Name = studentData.optString("parent2_name", "N/A");
                             String p2Phone = studentData.optString("parent2_phone", "N/A");
-                            String p2Email = studentData.optString("parent2_email", "N/A");
+                            String rawP2Email = studentData.optString("parent2_email", "N/A");
+                            String p2Email = (rawP2Email.isEmpty() || rawP2Email.equalsIgnoreCase("null")) ? "N/A" : rawP2Email;
 
                             String fetchedClassId = studentData.optString("class_id", "");
 
@@ -1192,6 +1321,8 @@ public class HealthCheckActivity extends BaseActivity {
 
                                 ivCopyP1Phone.setOnClickListener(v -> copyToClipboard(p1Phone));
                                 ivCopyP1Email.setOnClickListener(v -> copyToClipboard(p1Email));
+
+                                globalParent1Phone = p1Phone; // <-- Capture this for our WhatsApp intent layer
 
                                 // Populate Parent 2 if it exists
                                 if (!p2Name.isEmpty() && !p2Name.equals("null")) {

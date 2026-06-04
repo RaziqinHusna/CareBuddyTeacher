@@ -201,16 +201,24 @@ public class NotificationActivity extends BaseActivity {
 
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject obj = jsonArray.getJSONObject(i);
+                            String title = obj.optString("title", "");
+
+                            // FIX: Clean drop catch-all condition to block background scanner text patterns entirely
+                            if (title.equals("High Risk: Head Lice") ||
+                                    title.equals("High Risk: HFMD") ||
+                                    title.equals("High Risk: Influenza")) {
+                                continue; // Skip adding this background notification row
+                            }
+
                             JSONObject metadata = obj.optJSONObject("metadata");
 
                             Date date;
                             try { date = dbFormat.parse(obj.getString("created_at")); }
                             catch (Exception e) { date = new Date(); }
 
-                            // FIX: Pass the real ID and is_read status from Supabase
                             allNotifications.add(new NotificationModel(
                                     obj.getString("id"),
-                                    obj.getString("title"),
+                                    title,
                                     obj.getString("message"),
                                     obj.getString("priority"),
                                     obj.getString("type"),
@@ -222,6 +230,8 @@ public class NotificationActivity extends BaseActivity {
                             ));
                         }
                         runOnUiThread(() -> applyFilters());
+                    } else {
+                        Log.e("CAREBUDDY_NOTIF", "Fetch response failed: " + response.code() + " " + response.message());
                     }
                 } catch (Exception e) { e.printStackTrace(); }
             }
@@ -350,7 +360,9 @@ public class NotificationActivity extends BaseActivity {
 
             JSONObject payload = new JSONObject();
             payload.put("teacher_id", teacherId);
-            payload.put("kindergarten_id", savedKindergartenId); // <-- ADD THIS
+            if (savedKindergartenId != null && !savedKindergartenId.trim().isEmpty()) {
+                payload.put("kindergarten_id", savedKindergartenId);
+            }
             payload.put("title", model.getTitle());
             payload.put("message", model.getMessage());
             payload.put("priority", model.getPriority());

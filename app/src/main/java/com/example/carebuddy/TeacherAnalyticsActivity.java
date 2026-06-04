@@ -18,12 +18,16 @@ import androidx.drawerlayout.widget.DrawerLayout;
 
 import com.bumptech.glide.Glide;
 import com.github.mikephil.charting.charts.BarChart;
+import com.github.mikephil.charting.charts.LineChart;
 import com.github.mikephil.charting.charts.PieChart;
 import com.github.mikephil.charting.components.Description;
 import com.github.mikephil.charting.components.XAxis;
 import com.github.mikephil.charting.data.BarData;
 import com.github.mikephil.charting.data.BarDataSet;
 import com.github.mikephil.charting.data.BarEntry;
+import com.github.mikephil.charting.data.Entry;
+import com.github.mikephil.charting.data.LineData;
+import com.github.mikephil.charting.data.LineDataSet;
 import com.github.mikephil.charting.data.PieData;
 import com.github.mikephil.charting.data.PieDataSet;
 import com.github.mikephil.charting.data.PieEntry;
@@ -34,7 +38,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
-import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -60,9 +63,11 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private TextView tvOutbreakDetails;
     private ImageView ivNotification;
 
-    // Simplified to exactly two key charts following best practices
     private PieChart pieChartIllness;
     private BarChart barChartTrend;
+    private LineChart lineChartAttendance;
+
+    private TextView tvBarChartTitle, tvLineChartTitle;
 
     private Button btnTimeWeek, btnTimeMonth, btnTimeYear;
     private String currentTimeframe = "WEEK";
@@ -76,6 +81,10 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private final int COLOR_RED = Color.parseColor("#d1544e");
     private final int COLOR_ORANGE = Color.parseColor("#E67E22");
     private final int COLOR_BLUE = Color.parseColor("#5A7184");
+    private final int COLOR_GREEN = Color.parseColor("#2E7D32");
+
+    // Hold shared record states across callbacks
+    private JSONArray sharedHealthRecords = new JSONArray();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -96,13 +105,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
 
         cvOutbreakWarning = findViewById(R.id.cvOutbreakWarning);
         tvOutbreakDetails = findViewById(R.id.tvOutbreakDetails);
-        pieChartIllness = findViewById(R.id.pieChartIllness);
-        barChartTrend = findViewById(R.id.barChartHealth); // Reusing your existing barChartHealth XML ID to keep it simple
 
-        // NOTE: If you have lineChartAttendance still inside your activity_teacher_analytics.xml,
-        // simply set its visibility to View.GONE or remove it from the XML layout file entirely.
-        View oldLineChart = findViewById(R.id.lineChartAttendance);
-        if (oldLineChart != null) oldLineChart.setVisibility(View.GONE);
+        pieChartIllness = findViewById(R.id.pieChartIllness);
+        barChartTrend = findViewById(R.id.barChartHealth);
+        lineChartAttendance = findViewById(R.id.lineChartAttendance);
+
+        tvBarChartTitle = findViewById(R.id.tvBarChartTitle);
+        tvLineChartTitle = findViewById(R.id.tvLineChartTitle);
 
         btnTimeWeek = findViewById(R.id.btnTimeWeek);
         btnTimeMonth = findViewById(R.id.btnTimeMonth);
@@ -148,20 +157,24 @@ public class TeacherAnalyticsActivity extends BaseActivity {
 
         pieChartIllness.setDescription(desc);
         barChartTrend.setDescription(desc);
+        lineChartAttendance.setDescription(desc);
 
-        // Pie Chart Configuration
         pieChartIllness.setDrawHoleEnabled(true);
         pieChartIllness.setHoleColor(Color.WHITE);
         pieChartIllness.setCenterText("Disease\nDistribution");
         pieChartIllness.setCenterTextColor(Color.parseColor("#714320"));
-        pieChartIllness.getLegend().setEnabled(true);
 
-        // Dynamic Trend Bar Chart Configuration
         barChartTrend.getAxisRight().setEnabled(false);
         barChartTrend.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
         barChartTrend.getXAxis().setDrawGridLines(false);
         barChartTrend.getAxisLeft().setGranularity(1f);
         barChartTrend.getAxisLeft().setAxisMinimum(0f);
+
+        lineChartAttendance.getAxisRight().setEnabled(false);
+        lineChartAttendance.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
+        lineChartAttendance.getXAxis().setDrawGridLines(false);
+        lineChartAttendance.getAxisLeft().setAxisMinimum(0f);
+        lineChartAttendance.getAxisLeft().setAxisMaximum(100f);
     }
 
     private void setupTimeToggles() {
@@ -182,6 +195,18 @@ public class TeacherAnalyticsActivity extends BaseActivity {
 
         inactive2.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
         inactive2.setTextColor(Color.parseColor("#714320"));
+
+        // Update Text Labels dynamically to keep presentation crisp
+        if (timeframe.equals("WEEK")) {
+            tvBarChartTitle.setText("Health Flags (Weekly)");
+            tvLineChartTitle.setText("Attendance Trend (Weekly)");
+        } else if (timeframe.equals("MONTH")) {
+            tvBarChartTitle.setText("Health Flags (Monthly)");
+            tvLineChartTitle.setText("Attendance Trend (Monthly)");
+        } else {
+            tvBarChartTitle.setText("Health Flags (Yearly)");
+            tvLineChartTitle.setText("Attendance Trend (Yearly)");
+        }
 
         startAnalyticsFetchChain();
     }
@@ -247,14 +272,14 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                             studentIds.append(students.getJSONObject(i).optString("id"));
                             if (i < students.length() - 1) studentIds.append(",");
                         }
-                        if (studentIds.length() > 0) fetchHealthRecords(studentIds.toString());
+                        if (studentIds.length() > 0) fetchHealthRecords(studentIds.toString(), classIds);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void fetchHealthRecords(String studentIds) {
+    private void fetchHealthRecords(String studentIds, String classIds) {
         String startDate = calculateStartDateString();
         String accessToken = prefs.getString("access_token", "");
         String url = SUPABASE_URL + "/rest/v1/health_records?student_id=in.(" + studentIds + ")&created_at=gte." + startDate + "&select=type,result,created_at";
@@ -269,37 +294,73 @@ public class TeacherAnalyticsActivity extends BaseActivity {
             public void onResponse(Call call, Response response) throws IOException {
                 try (ResponseBody body = response.body()) {
                     if (response.isSuccessful() && body != null) {
-                        JSONArray records = new JSONArray(body.string());
-                        processHealthDataAndDrawCharts(records);
+                        sharedHealthRecords = new JSONArray(body.string());
+                        fetchAttendanceRecords(studentIds);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void processHealthDataAndDrawCharts(JSONArray records) throws Exception {
+    private void fetchAttendanceRecords(String studentIds) {
+        String startDate = calculateStartDateString();
+        String accessToken = prefs.getString("access_token", "");
+        String url = SUPABASE_URL + "/rest/v1/attendance?student_id=in.(" + studentIds + ")&date=gte." + startDate + "&select=status,date";
+
+        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
+
+        client.newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {}
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException {
+                try (ResponseBody body = response.body()) {
+                    if (response.isSuccessful() && body != null) {
+                        JSONArray attendanceRecords = new JSONArray(body.string());
+                        processAllAnalyticsData(sharedHealthRecords, attendanceRecords);
+                    }
+                } catch (Exception e) { e.printStackTrace(); }
+            }
+        });
+    }
+
+    private void processAllAnalyticsData(JSONArray healthRecords, JSONArray attendanceRecords) throws Exception {
         int fluCount = 0, hfmdCount = 0, liceCount = 0;
 
-        // This map parses timestamps dynamically to track high-risk anomalies day by day
-        HashMap<String, Integer> dynamicTrendMap = new HashMap<>();
-        SimpleDateFormat incomingFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+        HashMap<String, Integer> healthTrendMap = new HashMap<>();
+        HashMap<String, Integer> attendanceTotalMap = new HashMap<>();
+        HashMap<String, Integer> attendancePresentMap = new HashMap<>();
 
-        for (int i = 0; i < records.length(); i++) {
-            JSONObject record = records.getJSONObject(i);
+        // 1. Process Health Aggregates
+        for (int i = 0; i < healthRecords.length(); i++) {
+            JSONObject record = healthRecords.getJSONObject(i);
             String type = record.optString("type", "");
             String result = record.optString("result", "").toLowerCase();
             String createdAt = record.optString("created_at", "");
 
-            if (result.contains("high risk") || result.contains("anomaly")) {
+            if (result.contains("high risk") || result.contains("anomaly") || result.contains("verified")) {
                 if (type.equals("FLU")) fluCount++;
                 else if (type.equals("SKIN")) hfmdCount++;
                 else if (type.equals("SCALP")) liceCount++;
 
                 if (!createdAt.isEmpty()) {
-                    try {
-                        String dayKey = createdAt.substring(0, 10); // Extract "yyyy-MM-dd"
-                        dynamicTrendMap.put(dayKey, dynamicTrendMap.getOrDefault(dayKey, 0) + 1);
-                    } catch (Exception ignored) {}
+                    String dateKey = createdAt.substring(0, 10); // "yyyy-MM-dd"
+                    healthTrendMap.put(dateKey, healthTrendMap.getOrDefault(dateKey, 0) + 1);
+                }
+            }
+        }
+
+        // 2. Process Attendance Trends
+        for (int i = 0; i < attendanceRecords.length(); i++) {
+            JSONObject record = attendanceRecords.getJSONObject(i);
+            String status = record.optString("status", "");
+            String date = record.optString("date", "");
+
+            if (!date.isEmpty()) {
+                attendanceTotalMap.put(date, attendanceTotalMap.getOrDefault(date, 0) + 1);
+                if (status.equalsIgnoreCase("Present") || status.equalsIgnoreCase("Late")) {
+                    attendancePresentMap.put(date, attendancePresentMap.getOrDefault(date, 0) + 1);
                 }
             }
         }
@@ -307,79 +368,137 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         int finalFlu = fluCount, finalHfmd = hfmdCount, finalLice = liceCount;
 
         runOnUiThread(() -> {
-            // 1. Render Pie Chart: Distribution Breakdown
+            // Update Pie Chart
             ArrayList<PieEntry> pieEntries = new ArrayList<>();
             if (finalFlu > 0) pieEntries.add(new PieEntry(finalFlu, "Flu"));
             if (finalHfmd > 0) pieEntries.add(new PieEntry(finalHfmd, "HFMD"));
-            if (finalLice > 0) pieEntries.add(new PieEntry(finalLice, "Head Lice"));
+            if (finalLice > 0) pieEntries.add(new PieEntry(finalLice, "Lice"));
 
             if (pieEntries.isEmpty()) {
                 pieChartIllness.clear();
-                pieChartIllness.setCenterText("No Risk\nFlags! 🎉");
+                pieChartIllness.setCenterText("Zero\nCases! 🎉");
             } else {
                 PieDataSet pieDataSet = new PieDataSet(pieEntries, "");
                 ArrayList<Integer> colors = new ArrayList<>();
                 colors.add(COLOR_RED); colors.add(COLOR_ORANGE); colors.add(COLOR_BLUE);
                 pieDataSet.setColors(colors);
                 pieDataSet.setValueTextColor(Color.WHITE);
-                pieDataSet.setValueTextSize(13f);
                 pieChartIllness.setData(new PieData(pieDataSet));
                 pieChartIllness.setCenterText("Infection\nSpread");
                 pieChartIllness.invalidate();
             }
 
-            // 2. Structural Outbreak Detection Warning Bar
+            // Outbreak Banner Logic
             if (finalHfmd >= 3) {
                 cvOutbreakWarning.setVisibility(View.VISIBLE);
-                tvOutbreakDetails.setText(finalHfmd + " cases of HFMD flagged. Immediate protocol required.");
+                tvOutbreakDetails.setText(finalHfmd + " cases of HFMD flagged. Immediate containment needed.");
             } else if (finalFlu >= 3) {
                 cvOutbreakWarning.setVisibility(View.VISIBLE);
-                tvOutbreakDetails.setText(finalFlu + " cases of Flu flagged. Ensure strict masking protocols.");
-            } else if (finalLice >= 3) {
-                cvOutbreakWarning.setVisibility(View.VISIBLE);
-                tvOutbreakDetails.setText(finalLice + " cases of Head Lice flagged. Notify parental contacts.");
+                tvOutbreakDetails.setText(finalFlu + " cases of Flu flagged. Ensure masking rules.");
             } else {
                 cvOutbreakWarning.setVisibility(View.GONE);
             }
 
-            // 3. Render Trend Bar Chart: Logs Day-by-Day (Real Data)
+            // 3. Coordinate Structural Time Intervals (Bars and Lines)
             ArrayList<BarEntry> barEntries = new ArrayList<>();
+            ArrayList<Entry> lineEntries = new ArrayList<>();
             ArrayList<String> axisLabels = new ArrayList<>();
-            Calendar trendCal = Calendar.getInstance();
-            SimpleDateFormat displayDayFormat = new SimpleDateFormat("dd/MM", Locale.getDefault());
+
+            Calendar cal = Calendar.getInstance();
+            SimpleDateFormat queryFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
 
             if (currentTimeframe.equals("WEEK")) {
-                trendCal.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY);
+                cal.setFirstDayOfWeek(Calendar.SUNDAY);
+                cal.set(Calendar.DAY_OF_WEEK, Calendar.SUNDAY);
+                SimpleDateFormat labelFormat = new SimpleDateFormat("EEE", Locale.getDefault());
                 for (int i = 0; i < 7; i++) {
-                    String queryKey = incomingFormat.format(trendCal.getTime());
-                    int flagsOnThisDay = dynamicTrendMap.getOrDefault(queryKey, 0);
+                    String dateStr = queryFormat.format(cal.getTime());
+                    axisLabels.add(labelFormat.format(cal.getTime()));
 
-                    barEntries.add(new BarEntry(i, flagsOnThisDay));
-                    axisLabels.add(displayDayFormat.format(trendCal.getTime()));
-                    trendCal.add(Calendar.DAY_OF_YEAR, 1);
+                    barEntries.add(new BarEntry((float) i, (float) healthTrendMap.getOrDefault(dateStr, 0)));
+
+                    int total = attendanceTotalMap.getOrDefault(dateStr, 0);
+                    int present = attendancePresentMap.getOrDefault(dateStr, 0);
+                    float rate = (total == 0) ? 100f : ((float) present / total) * 100f;
+                    lineEntries.add(new Entry((float) i, rate));
+
+                    cal.add(Calendar.DAY_OF_YEAR, 1);
+                }
+            } else if (currentTimeframe.equals("MONTH")) {
+                Calendar monthCal = Calendar.getInstance();
+                monthCal.set(Calendar.DAY_OF_MONTH, 1);
+                int maxDays = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH);
+
+                for (int w = 0; w < 5; w++) { // Expanded to 5 weeks to accurately map full months
+                    int weekHealthFlags = 0, weekTotalAtt = 0, weekPresentAtt = 0;
+                    for (int d = 0; d < 7; d++) {
+                        int currentDayOfMonth = w * 7 + d + 1;
+                        if (currentDayOfMonth <= maxDays) {
+                            monthCal.set(Calendar.DAY_OF_MONTH, currentDayOfMonth);
+                            String dateStr = queryFormat.format(monthCal.getTime());
+                            weekHealthFlags += healthTrendMap.getOrDefault(dateStr, 0);
+                            weekTotalAtt += attendanceTotalMap.getOrDefault(dateStr, 0);
+                            weekPresentAtt += attendancePresentMap.getOrDefault(dateStr, 0);
+                        }
+                    }
+                    axisLabels.add("Wk " + (w + 1));
+                    barEntries.add(new BarEntry((float) w, (float) weekHealthFlags));
+                    float rate = (weekTotalAtt == 0) ? 100f : ((float) weekPresentAtt / weekTotalAtt) * 100f;
+                    lineEntries.add(new Entry((float) w, rate));
                 }
             } else {
-                // Month/Year View aggregate optimization fallback
-                trendCal.add(Calendar.DAY_OF_YEAR, -5);
-                for (int i = 0; i < 6; i++) {
-                    String queryKey = incomingFormat.format(trendCal.getTime());
-                    int flagsOnThisDay = dynamicTrendMap.getOrDefault(queryKey, 0);
+                String[] months = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+                int currentMonth = Calendar.getInstance().get(Calendar.MONTH);
 
-                    barEntries.add(new BarEntry(i, flagsOnThisDay));
-                    axisLabels.add(displayDayFormat.format(trendCal.getTime()));
-                    trendCal.add(Calendar.DAY_OF_YEAR, 1);
+                for (int m = 0; m <= currentMonth; m++) {
+                    Calendar yearCal = Calendar.getInstance();
+                    yearCal.set(Calendar.MONTH, m);
+                    yearCal.set(Calendar.DAY_OF_MONTH, 1);
+
+                    int monthHealthFlags = 0, monthTotalAtt = 0, monthPresentAtt = 0;
+                    int daysInMonth = yearCal.getActualMaximum(Calendar.DAY_OF_MONTH);
+
+                    for (int d = 1; d <= daysInMonth; d++) {
+                        yearCal.set(Calendar.DAY_OF_MONTH, d);
+                        String dateStr = queryFormat.format(yearCal.getTime());
+                        monthHealthFlags += healthTrendMap.getOrDefault(dateStr, 0);
+                        monthTotalAtt += attendanceTotalMap.getOrDefault(dateStr, 0);
+                        monthPresentAtt += attendancePresentMap.getOrDefault(dateStr, 0);
+                    }
+                    axisLabels.add(months[m]);
+                    barEntries.add(new BarEntry((float) m, (float) monthHealthFlags));
+                    float rate = (monthTotalAtt == 0) ? 100f : ((float) monthPresentAtt / monthTotalAtt) * 100f;
+                    lineEntries.add(new Entry((float) m, rate));
                 }
             }
 
-            BarDataSet barDataSet = new BarDataSet(barEntries, "High-Risk Cases Found");
-            barDataSet.setColor(COLOR_RED);
-            barDataSet.setValueTextSize(11f);
-            barDataSet.setValueTextColor(Color.parseColor("#714320"));
+            // --- FIX GRID AND AXIS ALIGNMENT OVERLAYS FOR THE PRESENTATION ---
+            XAxis barX = barChartTrend.getXAxis();
+            barX.setValueFormatter(new IndexAxisValueFormatter(axisLabels));
+            barX.setLabelCount(axisLabels.size());
+            barX.setCenterAxisLabels(false); // Keeps labels centered perfectly underneath the actual bar blocks
+            barX.setGranularity(1f);
 
-            barChartTrend.getXAxis().setValueFormatter(new IndexAxisValueFormatter(axisLabels));
-            barChartTrend.getXAxis().setLabelCount(axisLabels.size());
+            BarDataSet barDataSet = new BarDataSet(barEntries, "Logged Incidents");
+            barDataSet.setColor(COLOR_RED);
+            barDataSet.setValueTextSize(10f);
             barChartTrend.setData(new BarData(barDataSet));
             barChartTrend.invalidate();
+
+            XAxis lineX = lineChartAttendance.getXAxis();
+            lineX.setValueFormatter(new IndexAxisValueFormatter(axisLabels));
+            lineX.setLabelCount(axisLabels.size());
+            lineX.setGranularity(1f);
+
+            LineDataSet lineDataSet = new LineDataSet(lineEntries, "Attendance Rate %");
+            lineDataSet.setColor(COLOR_GREEN);
+            lineDataSet.setLineWidth(3f);
+            lineDataSet.setCircleColor(COLOR_GREEN);
+            lineDataSet.setCircleRadius(4f);
+            lineDataSet.setDrawCircleHole(false);
+            lineDataSet.setValueTextSize(10f);
+            lineChartAttendance.setData(new LineData(lineDataSet));
+            lineChartAttendance.invalidate();
         });
     }
 

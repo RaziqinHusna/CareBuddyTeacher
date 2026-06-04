@@ -1,10 +1,14 @@
 package com.example.carebuddy;
 
+import android.app.Dialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ImageView;
@@ -182,16 +186,20 @@ public class FluCheckActivity extends BaseActivity {
                 @Override
                 public void onResponse(Call call, Response response) throws IOException {
                     if (response.isSuccessful()) {
-                        // --- INTEGRATED TRIGGER CHECKPOINT ---
-                        // If it's a critical threat, dispatch an administrative warning immediately
                         if (finalDiagnosis.contains("High Risk")) {
                             pushAlertToAdmin(finalDiagnosis);
                         }
 
                         runOnUiThread(() -> {
                             Toast.makeText(FluCheckActivity.this, "Flu Check Saved! ✅", Toast.LENGTH_SHORT).show();
-                            dialog.dismiss();
-                            finish();
+                            dialog.dismiss(); // Close the diagnosis summary modal first
+
+                            // Check checkpoint criteria down here after database save thread returns
+                            if (finalDiagnosis.contains("High Risk")) {
+                                triggerWhatsAppRedirectModal();
+                            } else {
+                                finish(); // Neutral logs return back normally
+                            }
                         });
                     } else {
                         Log.e("CAREBUDDY_FLU", "Insert Error: " + response.body().string());
@@ -208,22 +216,83 @@ public class FluCheckActivity extends BaseActivity {
         }
     }
 
+    private void triggerWhatsAppRedirectModal() {
+        String studentName = getIntent().getStringExtra("STUDENT_NAME");
+        String parentPhone = getIntent().getStringExtra("PARENT_PHONE");
+        String parentName = getIntent().getStringExtra("PARENT_NAME");
+
+        String safeStudentName = (studentName != null && !studentName.isEmpty()) ? studentName : "your child";
+        String safeParentName = (parentName != null && !parentName.isEmpty()) ? parentName : "Parent";
+        String displayPhone = (parentPhone != null && !parentPhone.isEmpty() && !parentPhone.equals("N/A")) ? parentPhone : "";
+
+        String standardizedPhone = displayPhone.trim().replace("-", "").replace(" ", "");
+        if (!standardizedPhone.isEmpty() && standardizedPhone.startsWith("0")) {
+            standardizedPhone = "6" + standardizedPhone;
+        }
+
+        // Updated message template matching your requested text and WhatsApp rich-text markdown rules
+        String messageTemplate = "Dear *" + safeParentName + "*,\n" +
+                "your child, *" + safeStudentName + "*, is flagged with potential symptom of *Influenza (Flu)*. " +
+                "for the health and safety of all children, please *collect your child from the kindergarten and seek medical attention IMMEDIATELY.* " +
+                "Your child is currently being quarantined to prevent the risk of the disease spreading.\n\n" +
+                "Thank you for your attention.\n\n" +
+                "_CareBuddy_";
+
+        String finalPhone = standardizedPhone;
+
+        Dialog targetDialog = new Dialog(FluCheckActivity.this);
+        targetDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        targetDialog.setContentView(R.layout.dialog_whatsapp_redirect);
+
+        if (targetDialog.getWindow() != null) {
+            targetDialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            targetDialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        Button btnConfirm = targetDialog.findViewById(R.id.btnConfirmWhatsApp);
+
+        if (btnConfirm != null) {
+            btnConfirm.setOnClickListener(click -> {
+                targetDialog.dismiss();
+                if (finalPhone.isEmpty()) {
+                    Toast.makeText(FluCheckActivity.this, "Cannot direct: Phone contact unavailable.", Toast.LENGTH_SHORT).show();
+                } else {
+                    try {
+                        String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
+                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl));
+                        intent.setPackage("com.whatsapp");
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)));
+                    }
+                }
+                finish(); // Finish activity layout context execution cleanly
+            });
+        }
+
+        targetDialog.setCancelable(false);
+        targetDialog.show();
+    }
     // --- AUTOMATED ADMINISTRATIVE CROSS-ROUTING WORKER ---
     private void pushAlertToAdmin(String evaluationResult) {
         String teacherId = prefs.getString("teacher_id", "");
         String kindergartenId = prefs.getString("kindergarten_id", "");
         String accessToken = prefs.getString("access_token", "");
         String validAuthToken = accessToken.isEmpty() ? SUPABASE_ANON_KEY : accessToken;
-        String teacherName = prefs.getString("teacher_name", "A teacher");
+
+        String studentName = getIntent().getStringExtra("STUDENT_NAME");
+        if (studentName == null || studentName.isEmpty()) studentName = "A student";
 
         try {
             JSONObject payload = new JSONObject();
             payload.put("teacher_id", teacherId);
             payload.put("kindergarten_id", kindergartenId);
-            payload.put("title", "High-Risk Student Flagged");
-            payload.put("message", teacherName + " logs a critical evaluation: " + evaluationResult);
+            // FIX: Standardized title formatting to dynamically fire the action button in the list adapter layout
+            payload.put("title", "High-Risk Influenza Alert");
+            payload.put("message", studentName + " has been flagged with critical flu indicators during evaluation.");
             payload.put("priority", "URGENT");
-            payload.put("type", "INDIVIDUAL");
+            payload.put("type", "INDIVIDUAL"); // Keeps type mapping synchronized
             payload.put("is_read", false);
 
             JSONObject metadata = new JSONObject();
@@ -246,9 +315,9 @@ public class FluCheckActivity extends BaseActivity {
                 @Override
                 public void onResponse(Call call, Response response) throws IOException {
                     if (response.isSuccessful()) {
-                        Log.d("CAREBUDDY_CLOUD_NOTIF", "Admin alert submitted successfully!");
+                        Log.d("CAREBUDDY_CLOUD_NOTIF", "Influenza warning routed successfully!");
                     } else {
-                        Log.e("CAREBUDDY_CLOUD_NOTIF", "Admin alert rejected: " + response.code());
+                        Log.e("CAREBUDDY_CLOUD_NOTIF", "Influenza warning rejected: " + response.code());
                     }
                 }
 
