@@ -203,11 +203,12 @@ public class NotificationActivity extends BaseActivity {
                             JSONObject obj = jsonArray.getJSONObject(i);
                             String title = obj.optString("title", "");
 
-                            // FIX: Clean drop catch-all condition to block background scanner text patterns entirely
+                            // Drop background scanner text patterns AND filter out school-wide macro admin logs
                             if (title.equals("High Risk: Head Lice") ||
                                     title.equals("High Risk: HFMD") ||
-                                    title.equals("High Risk: Influenza")) {
-                                continue; // Skip adding this background notification row
+                                    title.equals("High Risk: Influenza") ||
+                                    title.contains("SCHOOL-WIDE CRITICAL ALERT")) { // <-- DROPS ADMIN NOTIFICATION
+                                continue;
                             }
 
                             JSONObject metadata = obj.optJSONObject("metadata");
@@ -237,7 +238,7 @@ public class NotificationActivity extends BaseActivity {
             }
         });
     }
-
+    
     // Inside NotificationActivity.java
 
     private void fetchTeacherClassesForNewAlerts() {

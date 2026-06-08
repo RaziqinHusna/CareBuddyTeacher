@@ -54,6 +54,8 @@ import com.google.mlkit.vision.face.FaceDetector;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
 import com.google.mlkit.vision.face.FaceLandmark;
 import java.io.FileOutputStream;
+import android.media.ExifInterface;
+import android.graphics.Matrix;
 
 import org.tensorflow.lite.Interpreter;
 import org.tensorflow.lite.support.common.FileUtil;
@@ -305,191 +307,70 @@ public class HealthCheckActivity extends BaseActivity {
         }
     }
 
-    // Censor eyes before it ever leaves the phone
+    // Use this to completely isolate the AI input from the Privacy processing
     private void censorEyesAndUpload(String filePath) {
         Toast.makeText(this, "Analyzing image...", Toast.LENGTH_SHORT).show();
 
         try {
             File imgFile = new File(filePath);
             Bitmap originalBitmap = BitmapFactory.decodeFile(imgFile.getAbsolutePath());
-            InputImage image = InputImage.fromBitmap(originalBitmap, 0);
 
+            // 1. AI PATH: The original, untouched bitmap
+            Bitmap pureImageForAI = originalBitmap.copy(originalBitmap.getConfig(), true);
+
+            // 2. PRIVACY PATH: Process the censorship only for the storage file
+            InputImage image = InputImage.fromBitmap(originalBitmap, 0);
             FaceDetectorOptions options = new FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                     .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                     .build();
             FaceDetector detector = FaceDetection.getClient(options);
 
-            detector.process(image)
-                    .addOnSuccessListener(faces -> {
-                        Bitmap mutableBitmap = originalBitmap.copy(Bitmap.Config.ARGB_8888, true);
-                        Canvas canvas = new Canvas(mutableBitmap);
-                        Paint paint = new Paint();
-                        paint.setColor(Color.BLACK);
-                        paint.setStyle(Paint.Style.FILL);
+            detector.process(image).addOnSuccessListener(faces -> {
+                Bitmap censoredBitmapForDB = originalBitmap.copy(Bitmap.Config.ARGB_8888, true);
+                Canvas canvas = new Canvas(censoredBitmapForDB);
+                Paint paint = new Paint();
+                paint.setColor(Color.BLACK);
+                paint.setStyle(Paint.Style.FILL);
 
-                        for (Face face : faces) {
-                            FaceLandmark leftEye = face.getLandmark(FaceLandmark.LEFT_EYE);
-                            FaceLandmark rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE);
-                            if (leftEye != null && rightEye != null) {
-                                float left = leftEye.getPosition().x - 60;
-                                float top = leftEye.getPosition().y - 60;
-                                float right = rightEye.getPosition().x + 60;
-                                float bottom = rightEye.getPosition().y + 60;
-                                canvas.drawRect(left, top, right, bottom, paint);
-                            }
-                        }
+                int padding = 25;
+                for (Face face : faces) {
+                    FaceLandmark leftEye = face.getLandmark(FaceLandmark.LEFT_EYE);
+                    FaceLandmark rightEye = face.getLandmark(FaceLandmark.RIGHT_EYE);
+                    if (leftEye != null && rightEye != null) {
+                        canvas.drawRect(leftEye.getPosition().x - padding, leftEye.getPosition().y - padding,
+                                leftEye.getPosition().x + padding, leftEye.getPosition().y + padding, paint);
+                        canvas.drawRect(rightEye.getPosition().x - padding, rightEye.getPosition().y - padding,
+                                rightEye.getPosition().x + padding, rightEye.getPosition().y + padding, paint);
+                    }
+                }
 
-                        try (FileOutputStream out = new FileOutputStream(imgFile)) {
-                            mutableBitmap.compress(Bitmap.CompressFormat.JPEG, 100, out);
-                        } catch (IOException e) {
-                            Log.e("CAREBUDDY_PRIVACY", "Failed to save censored image", e);
-                        }
+                // Save ONLY the censored version to the file system
+                try (FileOutputStream out = new FileOutputStream(imgFile)) {
+                    censoredBitmapForDB.compress(Bitmap.CompressFormat.JPEG, 95, out);
+                } catch (IOException e) { Log.e("CAREBUDDY_PRIVACY", "Save error", e); }
 
-                        // Pass the newly censored mutableBitmap to the AI
-                        if (currentScanType != null && currentScanType.equals("SKIN")) {
-                            runAIDetection(mutableBitmap, filePath);
-                        } else if (currentScanType != null && currentScanType.equals("SCALP")) {
-                            runLiceDetection(mutableBitmap, filePath);
-                        }
-                    })
-                    .addOnFailureListener(e -> {
-                        // Even if no face is found still route to the AI
-                        if (currentScanType != null && currentScanType.equals("SKIN")) {
-                            runAIDetection(originalBitmap, filePath);
-                        } else if (currentScanType != null && currentScanType.equals("SCALP")) {
-                            runLiceDetection(originalBitmap, filePath);
-                        }
-                    });
+                // 3. TRIGGER AI: Pass the PURE bitmap
+                if (currentScanType.equals("SKIN")) {
+                    runAIDetection(pureImageForAI, filePath);
+                } else {
+                    runLiceDetection(pureImageForAI, filePath);
+                }
+            }).addOnFailureListener(e -> {
+                // If face detection fails, still run AI on the pure image
+                if (currentScanType.equals("SKIN")) {
+                    runAIDetection(pureImageForAI, filePath);
+                } else {
+                    runLiceDetection(pureImageForAI, filePath);
+                }
+            });
         } catch (Exception e) {
-            Toast.makeText(this, "Image processing failed.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Processing failed.", Toast.LENGTH_SHORT).show();
         }
     }
 
+
     // AI inference for skin
-    private void runAIDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
-        // Resize to 800px to prevent 20MB Base64 network crashes!
-        Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
-        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-        resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
-        String base64Image = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.DEFAULT);
-
-        new Thread(() -> {
-            try {
-                // Extended timeout settings for the AI Client
-                okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
-                        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                        .build();
-
-                String url = "https://classify.roboflow.com/hfmd-scanner/5?api_key=Aqq6tfzaFLA5C6I4br2d";
-                okhttp3.RequestBody body = okhttp3.RequestBody.create(base64Image, okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
-                okhttp3.Request request = new okhttp3.Request.Builder().url(url).post(body).build();
-                okhttp3.Response response = aiClient.newCall(request).execute();
-
-                String responseData = response.body().string();
-                org.json.JSONObject json = new org.json.JSONObject(responseData);
-
-                String topClass = "Unknown";
-                int topPercentage = 0;
-
-                if (json.has("predictions") && json.getJSONArray("predictions").length() > 0) {
-                    org.json.JSONArray predictions = json.getJSONArray("predictions");
-                    for (int i = 0; i < predictions.length(); i++) {
-                        org.json.JSONObject pred = predictions.getJSONObject(i);
-                        int conf = (int) (pred.getDouble("confidence") * 100);
-                        if (conf > topPercentage) {
-                            topPercentage = conf;
-                            topClass = pred.getString("class");
-                        }
-                    }
-                } else if (json.has("top")) {
-                    topClass = json.getString("top");
-                    topPercentage = (int) (json.getDouble("confidence") * 100);
-                }
-
-                final String finalClass = topClass;
-                final int finalPct = topPercentage;
-
-                runOnUiThread(() -> {
-                    if (finalPct >= 65) {
-                        showHITLDialog("SKIN", finalClass, "Confidence: " + finalPct + "%", finalPct, filePath);
-                    } else {
-                        showHITLDialog("SKIN", "Ambiguous Skin Issue", "AI Confidence Low (" + finalPct + "%). Manual verification needed.", finalPct, filePath);
-                    }
-                });
-
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Skin AI Scan Failed. Check internet.", Toast.LENGTH_LONG).show());
-            }
-        }).start();
-    }
-
-    // AI inference for scalp
-    private void runLiceDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
-        // Resize to 800px to prevent 20MB Base64 network crashes!
-        Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
-        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
-        resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
-        String base64Image = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.DEFAULT);
-
-        new Thread(() -> {
-            try {
-                // Extended timeout settings
-                okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
-                        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                        .build();
-
-                String url = "https://classify.roboflow.com/head-lice-ai/2?api_key=QnYknv8RcvW0ZVKIiboi";
-                okhttp3.RequestBody body = okhttp3.RequestBody.create(base64Image, okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
-                okhttp3.Request request = new okhttp3.Request.Builder().url(url).post(body).build();
-                okhttp3.Response response = aiClient.newCall(request).execute();
-
-                String responseData = response.body().string();
-                org.json.JSONObject json = new org.json.JSONObject(responseData);
-
-                String topClass = "Unknown";
-                int topPercentage = 0;
-
-                if (json.has("predictions") && json.getJSONArray("predictions").length() > 0) {
-                    org.json.JSONArray predictions = json.getJSONArray("predictions");
-                    for (int i = 0; i < predictions.length(); i++) {
-                        org.json.JSONObject pred = predictions.getJSONObject(i);
-                        int conf = (int) (pred.getDouble("confidence") * 100);
-                        if (conf > topPercentage) {
-                            topPercentage = conf;
-                            topClass = pred.getString("class");
-                        }
-                    }
-                } else if (json.has("top")) {
-                    topClass = json.getString("top");
-                    topPercentage = (int) (json.getDouble("confidence") * 100);
-                }
-
-                String displayResult;
-                String confidenceText;
-
-                if (topClass.equalsIgnoreCase("Healthy Scalp") && topPercentage >= 65) {
-                    displayResult = "Clear";
-                    confidenceText = "Confidence: " + topPercentage + "%";
-                } else if (topPercentage >= 65) {
-                    displayResult = "Anomaly: " + topClass;
-                    confidenceText = "Confidence: " + topPercentage + "%";
-                } else {
-                    displayResult = "Ambiguous Scalp Issue";
-                    confidenceText = "AI Confidence Low (" + topPercentage + "%). Manual verification needed.";
-                }
-
-                final int finalPct = topPercentage;
-                runOnUiThread(() -> showHITLDialog("SCALP", displayResult, confidenceText, finalPct, filePath));
-
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Scalp AI Scan Failed. Check internet.", Toast.LENGTH_LONG).show());
-            }
-        }).start();
-    }
-
     private void showImageSourceDialog() {
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -499,10 +380,26 @@ public class HealthCheckActivity extends BaseActivity {
         dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
 
         TextView tvSourceTitle = dialog.findViewById(R.id.tvSourceTitle);
+        TextView tvInstructions = dialog.findViewById(R.id.tvInstructions);
         Button btnCamera = dialog.findViewById(R.id.btnCamera);
         Button btnGallery = dialog.findViewById(R.id.btnGallery);
 
-        tvSourceTitle.setText(currentScanType.equals("SCALP") ? "Select Lice Photo" : "Select Skin Photo");
+        if (currentScanType.equals("SCALP")) {
+            tvSourceTitle.setText("Scalp & Lice Scan");
+            tvInstructions.setText(
+                    "• This feature uses an Object Detection AI to locate head lice.\n" +
+                            "• Aim directly at the top of the child's head, close to the roots.\n" +
+                            "• Ensure good lighting: Not too dark, but avoid harsh glares that make hair shine.\n" +
+                            "• Aiming at non-hair surfaces will return improper results."
+            );
+        } else {
+            tvSourceTitle.setText("Skin Disease Scan");
+            tvInstructions.setText(
+                    "• This feature checks for contagious diseases like HFMD, Measles, or Chickenpox.\n" +
+                            "• Aim directly at the skin around the face (particularly the mouth), arms, or legs.\n" +
+                            "• Ensure good lighting: Avoid heavy shadows or extreme brightness."
+            );
+        }
 
         btnCamera.setOnClickListener(v -> {
             dialog.dismiss();
@@ -522,10 +419,94 @@ public class HealthCheckActivity extends BaseActivity {
         dialog.show();
     }
 
-    // Human In The Loop verification
-    private void showHITLDialog(String scanType, String aiDiagnosis, String confidenceText, int confidenceScore, String filePath) {
+    // AI inference for skin (Image Classification)
+    private void runAIDetection(Bitmap pureBitmapForAI, String filePath) {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        // Just compress the raw image. Do NOT manually resize.
+        pureBitmapForAI.compress(Bitmap.CompressFormat.JPEG, 90, baos);
+        String base64Image = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP);
 
-        // dialog setup
+        new Thread(() -> {
+            try {
+                okhttp3.OkHttpClient aiClient = new OkHttpClient.Builder().connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build();
+                String url = "https://classify.roboflow.com/hfmd-scanner/6?api_key=Aqq6tfzaFLA5C6I4br2d";
+
+                okhttp3.RequestBody body = RequestBody.create(base64Image, okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
+                okhttp3.Request request = new okhttp3.Request.Builder().url(url).post(body).build();
+                okhttp3.Response response = aiClient.newCall(request).execute();
+
+
+                String responseData = response.body().string();
+                JSONObject json = new JSONObject(responseData);
+                // ... (Parsing logic remains the same)
+                String topClass = json.has("top") ? json.getString("top") : "Unknown";
+                int topPercentage = json.has("confidence") ? (int) (json.getDouble("confidence") * 100) : 0;
+
+                runOnUiThread(() -> {
+                    if (topClass.equalsIgnoreCase("Noise")) {
+                        Toast.makeText(this, "Failed to detect skin. Please try again.", Toast.LENGTH_LONG).show();
+                    } else {
+                        showHITLDialog("SKIN", topClass, "Confidence: " + topPercentage + "%", topPercentage, filePath, topPercentage < 60);
+                    }
+                });
+            } catch (Exception e) { e.printStackTrace(); }
+        }).start();
+    }
+
+    // AI inference for scalp (Object Detection - REVERTED)
+    private void runLiceDetection(android.graphics.Bitmap censoredBitmap, String filePath) {
+        // Reverted to your exact original working Base64 logic
+        Bitmap resizedBitmap = getResizedBitmap(censoredBitmap, 800);
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        resizedBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos);
+        String base64Image = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.DEFAULT);
+
+        new Thread(() -> {
+            try {
+                okhttp3.OkHttpClient aiClient = new okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                        .build();
+
+                String url = "https://detect.roboflow.com/lice-and-nits/1?api_key=QnYknv8RcvW0ZVKIiboi&confidence=25";
+                okhttp3.RequestBody body = okhttp3.RequestBody.create(base64Image, okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
+                okhttp3.Request request = new okhttp3.Request.Builder().url(url).post(body).build();
+                okhttp3.Response response = aiClient.newCall(request).execute();
+
+                String responseData = response.body().string();
+                org.json.JSONObject json = new org.json.JSONObject(responseData);
+
+                int maxConfidence = 0;
+                String displayResult = "No Lice Detected";
+
+                if (json.has("predictions") && json.getJSONArray("predictions").length() > 0) {
+                    org.json.JSONArray predictions = json.getJSONArray("predictions");
+                    for (int i = 0; i < predictions.length(); i++) {
+                        org.json.JSONObject pred = predictions.getJSONObject(i);
+                        int conf = (int) (pred.getDouble("confidence") * 100);
+                        if (conf > maxConfidence) {
+                            maxConfidence = conf;
+                        }
+                    }
+                    displayResult = "Lice/Nits Found";
+                }
+
+                final int finalPct = maxConfidence;
+                final boolean isAmbiguous = (finalPct > 0 && finalPct < 40);
+                final String confidenceText = finalPct > 0 ? "Highest Confidence: " + finalPct + "%" : "Clear Scalp";
+                final String finalDisplayResult = displayResult;
+
+                runOnUiThread(() -> showHITLDialog("SCALP", finalDisplayResult, confidenceText, finalPct, filePath, isAmbiguous));
+
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Scalp AI Scan Failed. Check internet.", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    // UPDATED SIGNATURE: Added boolean isAmbiguous
+    private void showHITLDialog(String scanType, String aiDiagnosis, String confidenceText, int confidenceScore, String filePath, boolean isAmbiguous) {
+
         android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_hitl_verification);
@@ -534,13 +515,20 @@ public class HealthCheckActivity extends BaseActivity {
         dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
 
         TextView tvAiResult = dialog.findViewById(R.id.tvAiResult);
+        androidx.cardview.widget.CardView cvAmbiguousWarning = dialog.findViewById(R.id.cvAmbiguousWarning);
         android.widget.CheckBox cbQ1 = dialog.findViewById(R.id.cbQ1);
         android.widget.CheckBox cbQ2 = dialog.findViewById(R.id.cbQ2);
         Button btnVerifySave = dialog.findViewById(R.id.btnVerifySave);
         Button btnRescan = dialog.findViewById(R.id.btnRescan);
 
-        // Populate Data
-        tvAiResult.setText("AI Scan: " + aiDiagnosis + "\n" + confidenceText);
+        // Show the yellow warning box if threshold failed
+        if (isAmbiguous) {
+            cvAmbiguousWarning.setVisibility(android.view.View.VISIBLE);
+            tvAiResult.setText("AI Scan: Ambiguous Result\n" + confidenceText);
+        } else {
+            cvAmbiguousWarning.setVisibility(android.view.View.GONE);
+            tvAiResult.setText("AI Scan: " + aiDiagnosis + "\n" + confidenceText);
+        }
 
         if (scanType.equals("SKIN")) {
             cbQ1.setText("Are there visible blisters/rashes on hands, feet, or mouth?");
@@ -555,38 +543,48 @@ public class HealthCheckActivity extends BaseActivity {
             boolean isQ2Checked = cbQ2.isChecked();
 
             String finalDiagnosis = aiDiagnosis;
-            boolean isClearFromAI = aiDiagnosis.equalsIgnoreCase("Clear") || aiDiagnosis.equalsIgnoreCase("Healthy Scalp");
 
+            // Updated Human-in-the-Loop Logic: Human overrides AI completely
             if (scanType.equals("SKIN")) {
                 if (isQ1Checked) {
+                    // Q1 is the primary symptom. If checked, it is High Risk regardless of AI.
                     finalDiagnosis = "High Risk: HFMD Symptoms Verified";
-                } else if (isQ2Checked && isClearFromAI) {
-                    finalDiagnosis = "Monitor: Non-Specific Symptoms";
-                } else if (!isQ1Checked && !isQ2Checked && !isClearFromAI) {
+                } else if (isQ2Checked) {
+                    // No blisters, but child has a fever. Human overrules AI.
+                    finalDiagnosis = "Monitor: Fever / Non-Specific Symptoms";
+                } else {
+                    // No blisters, no fever. Human completely dismisses the AI result.
                     finalDiagnosis = "Clear: AI False Positive Dismissed";
                 }
             } else if (scanType.equals("SCALP")) {
                 if (isQ1Checked) {
+                    // Nits are firmly attached. High Risk regardless of AI.
                     finalDiagnosis = "High Risk: Head Lice Verified";
-                } else if (isQ2Checked && isClearFromAI) {
-                    finalDiagnosis = "Monitor: Itchy Scalp";
-                } else if (!isQ1Checked && !isQ2Checked && !isClearFromAI) {
+                } else if (isQ2Checked) {
+                    // Itchy, but nits are NOT attached (Safely catches Dandruff/Eczema).
+                    finalDiagnosis = "Monitor: Itchy Scalp (Potential Dandruff)";
+                } else {
+                    // Not attached, not itchy. Human completely dismisses the AI result.
                     finalDiagnosis = "Clear: AI False Positive Dismissed";
                 }
+            }
+
+            // Force override if it was originally ambiguous but user forces save without checking boxes
+            if (isAmbiguous && !isQ1Checked && !isQ2Checked) {
+                finalDiagnosis = "Clear: Override Ambiguous Scan";
             }
 
             Toast.makeText(this, "Saving...", Toast.LENGTH_SHORT).show();
             uploadImageAndSaveRecord(filePath, scanType, finalDiagnosis, confidenceScore);
             dialog.dismiss();
 
-            // FYP FEATURE TRIGGER: Redirect if High Risk condition is met
+            // Trigger WhatsApp quarantine alert only on verified High Risk
             if (finalDiagnosis.contains("High Risk")) {
                 String diseaseName = scanType.equals("SCALP") ? "Head Lice" : "HFMD (Hand, Foot, and Mouth Disease)";
                 promptWhatsAppRedirection(tvHCName.getText().toString().trim(), diseaseName);
             }
         });
 
-        // Handle Rescan Button
         btnRescan.setOnClickListener(v -> {
             dialog.dismiss();
             showImageSourceDialog();
@@ -595,7 +593,6 @@ public class HealthCheckActivity extends BaseActivity {
         dialog.setCancelable(false);
         dialog.show();
     }
-
     private void promptWhatsAppRedirection(String studentName, String diseaseName) {
         if (globalParent1Phone == null || globalParent1Phone.isEmpty() || globalParent1Phone.equals("N/A")) {
             Toast.makeText(this, "Cannot open WhatsApp: Parent contact missing.", Toast.LENGTH_LONG).show();
@@ -1069,7 +1066,9 @@ public class HealthCheckActivity extends BaseActivity {
                 btnFluCheck.setTextColor(Color.WHITE);
             }
         }
-    }    private void fetchYearlyAttendance() {
+    }
+
+    private void fetchYearlyAttendance() {
         if (studentId == null) return;
 
         String currentYear = new SimpleDateFormat("yyyy", Locale.getDefault()).format(new Date());
