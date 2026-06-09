@@ -10,6 +10,8 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
+
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -79,11 +81,22 @@ public class StudentListActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        showLoadingSpinner(true);
+        fetchStudents();
+    }
+
+    @Override
+    protected void onPageSwipedToRefresh() {
+        Log.d("CAREBUDDY_STUDENTS", "Fired swipe refresh on student roster views.");
         fetchStudents();
     }
 
     private void fetchStudents() {
-        if (classId == null || classId.isEmpty()) return;
+        if (classId == null || classId.isEmpty()) {
+            showLoadingSpinner(false);
+            hideSwipeRefreshRing();
+            return;
+        }
 
         String accessToken = prefs.getString("access_token", "");
 
@@ -91,41 +104,53 @@ public class StudentListActivity extends BaseActivity {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 Log.e("CAREBUDDY_STUDENTS", "Network error fetching detailed roster", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(StudentListActivity.this, "Connection error", Toast.LENGTH_SHORT).show();
+                });
             }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                 try (Response resp = response) {
-                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray jsonArray = new JSONArray(resp.body().string());
+                        studentList.clear();
+                        StringBuilder studentIdsBuilder = new StringBuilder();
 
-                    JSONArray jsonArray = new JSONArray(resp.body().string());
-                    studentList.clear();
-                    StringBuilder studentIdsBuilder = new StringBuilder();
+                        for (int i = 0; i < jsonArray.length(); i++) {
+                            JSONObject studentObj = jsonArray.getJSONObject(i);
+                            String sId = studentObj.optString("id");
 
-                    for (int i = 0; i < jsonArray.length(); i++) {
-                        JSONObject studentObj = jsonArray.getJSONObject(i);
-                        String sId = studentObj.optString("id");
+                            studentList.add(new StudentModel(
+                                    sId,
+                                    studentObj.optString("full_name", "Unknown"),
+                                    studentObj.optString("image_url", "")
+                            ));
 
-                        studentList.add(new StudentModel(
-                                sId,
-                                studentObj.optString("full_name", "Unknown"),
-                                studentObj.optString("image_url", "")
-                        ));
-
-                        studentIdsBuilder.append(sId);
-                        if (i < jsonArray.length() - 1) studentIdsBuilder.append(",");
-                    }
-
-                    runOnUiThread(() -> {
-                        tvStudentCount.setText(studentList.size() + " Student(s)");
-                        if (!studentList.isEmpty()) {
-                            fetchTodayAttendanceProgress(accessToken);
-                            fetchWeeklyHealthProgress(studentIdsBuilder.toString(), accessToken);
-                        } else {
-                            studentAdapter.notifyDataSetChanged();
+                            studentIdsBuilder.append(sId);
+                            if (i < jsonArray.length() - 1) studentIdsBuilder.append(",");
                         }
-                    });
-                } catch (Exception e) { e.printStackTrace(); }
+
+                        runOnUiThread(() -> {
+                            tvStudentCount.setText(studentList.size() + " Student(s)");
+                            if (!studentList.isEmpty()) {
+                                fetchTodayAttendanceProgress(accessToken);
+                                fetchWeeklyHealthProgress(studentIdsBuilder.toString(), accessToken);
+                            } else {
+                                studentAdapter.notifyDataSetChanged();
+                                showLoadingSpinner(false);
+                                hideSwipeRefreshRing();
+                            }
+                        });
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -137,28 +162,99 @@ public class StudentListActivity extends BaseActivity {
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
         repository.fetchAttendanceByClassAndDate(classId, todayDate, token, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_STUDENTS", "Failed fetching progress rates", e);
+                runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                 try (Response resp = response) {
-                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray jsonArray = new JSONArray(resp.body().string());
+                        HashSet<String> attendedStudentIds = new HashSet<>();
+                        for (int i = 0; i < jsonArray.length(); i++) {
+                            annotationsForAttendance(jsonArray.getJSONObject(i), attendedStudentIds);
+                        }
 
-                    JSONArray jsonArray = new JSONArray(resp.body().string());
-                    HashSet<String> attendedStudentIds = new HashSet<>();
-                    for (int i = 0; i < jsonArray.length(); i++) {
-                        annotationsForAttendance(jsonArray.getJSONObject(i), attendedStudentIds);
+                        for (StudentModel student : studentList) {
+                            student.setPresentToday(attendedStudentIds.contains(student.getId()));
+                        }
+
+                        runOnUiThread(() -> {
+                            updateProgressUI(attendedStudentIds.size(), totalStudents);
+                            studentAdapter.notifyDataSetChanged();
+                        });
                     }
-
-                    for (StudentModel student : studentList) {
-                        student.setPresentToday(attendedStudentIds.contains(student.getId()));
-                    }
-
-                    runOnUiThread(() -> {
-                        updateProgressUI(attendedStudentIds.size(), totalStudents);
-                        studentAdapter.notifyDataSetChanged();
-                    });
                 } catch (Exception e) { e.printStackTrace(); }
+            }
+        });
+    }
+
+    private void fetchWeeklyHealthProgress(String studentIds, String token) {
+        int totalStudents = studentList.size();
+        if (totalStudents == 0 || studentIds.isEmpty()) {
+            runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+            return;
+        }
+
+        Calendar cal = Calendar.getInstance();
+        cal.setFirstDayOfWeek(Calendar.SUNDAY);
+        cal.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK));
+        String startOfWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
+
+        repository.fetchWeeklyHealthRecordsByStudents(studentIds, startOfWeekDate, token, new Callback() {
+            @Override
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_STUDENTS", "Failed fetching weekly health metrics summary", e);
+                runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+            }
+
+            @Override
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray jsonArray = new JSONArray(resp.body().string());
+                        HashMap<String, HashSet<String>> healthMap = new HashMap<>();
+
+                        for (int i = 0; i < jsonArray.length(); i++) {
+                            JSONObject record = jsonArray.getJSONObject(i);
+                            String sId = record.optString("student_id");
+                            healthMap.putIfAbsent(sId, new HashSet<>());
+                            healthMap.get(sId).add(record.optString("type"));
+                        }
+
+                        int completedChecks = 0;
+                        for (StudentModel student : studentList) {
+                            HashSet<String> tasksDone = healthMap.get(student.getId());
+                            if (tasksDone != null) {
+                                student.setHasScalp(tasksDone.contains("SCALP"));
+                                student.setHasSkin(tasksDone.contains("SKIN"));
+                                student.setHasFlu(tasksDone.contains("FLU"));
+                                completedChecks += tasksDone.size();
+                            } else {
+                                student.setHasScalp(false);
+                                student.setHasSkin(false);
+                                student.setHasFlu(false);
+                            }
+                        }
+
+                        int finalCompletedChecks = completedChecks;
+                        runOnUiThread(() -> {
+                            updateHealthProgressUI(finalCompletedChecks, totalStudents * 3);
+                            studentAdapter.notifyDataSetChanged();
+
+                            // --- TERMINATE LOGIC SPINNER PHASES UPON FINAL PASSTHROUGH SUCCESS ---
+                            showLoadingSpinner(false);
+                            hideSwipeRefreshRing();
+                        });
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -183,58 +279,6 @@ public class StudentListActivity extends BaseActivity {
         }
     }
 
-    private void fetchWeeklyHealthProgress(String studentIds, String token) {
-        int totalStudents = studentList.size();
-        if (totalStudents == 0 || studentIds.isEmpty()) return;
-
-        Calendar cal = Calendar.getInstance();
-        cal.setFirstDayOfWeek(Calendar.SUNDAY);
-        cal.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK));
-        String startOfWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
-
-        repository.fetchWeeklyHealthRecordsByStudents(studentIds, startOfWeekDate, token, new Callback() {
-            @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
-
-            @Override
-            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
-                try (Response resp = response) {
-                    if (!resp.isSuccessful() || resp.body() == null) return;
-
-                    JSONArray jsonArray = new JSONArray(resp.body().string());
-                    HashMap<String, HashSet<String>> healthMap = new HashMap<>();
-
-                    for (int i = 0; i < jsonArray.length(); i++) {
-                        JSONObject record = jsonArray.getJSONObject(i);
-                        String sId = record.optString("student_id");
-                        healthMap.putIfAbsent(sId, new HashSet<>());
-                        healthMap.get(sId).add(record.optString("type"));
-                    }
-
-                    int completedChecks = 0;
-                    for (StudentModel student : studentList) {
-                        HashSet<String> tasksDone = healthMap.get(student.getId());
-                        if (tasksDone != null) {
-                            student.setHasScalp(tasksDone.contains("SCALP"));
-                            student.setHasSkin(tasksDone.contains("SKIN"));
-                            student.setHasFlu(tasksDone.contains("FLU"));
-                            completedChecks += tasksDone.size();
-                        } else {
-                            student.setHasScalp(false);
-                            student.setHasSkin(false);
-                            student.setHasFlu(false);
-                        }
-                    }
-
-                    int finalCompletedChecks = completedChecks;
-                    runOnUiThread(() -> {
-                        updateHealthProgressUI(finalCompletedChecks, totalStudents * 3);
-                        studentAdapter.notifyDataSetChanged();
-                    });
-                } catch (Exception e) { e.printStackTrace(); }
-            }
-        });
-    }
 
     private void updateHealthProgressUI(int completedChecks, int totalPossibleChecks) {
         int progress = (totalPossibleChecks == 0) ? 0 : (int) (((float) completedChecks / totalPossibleChecks) * 100);

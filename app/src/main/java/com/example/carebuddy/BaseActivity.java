@@ -81,6 +81,58 @@ public class BaseActivity extends AppCompatActivity {
         }
     }
 
+    // 1. Declare the global UI component handles at the top of BaseActivity
+    protected androidx.swiperefreshlayout.widget.SwipeRefreshLayout swipeRefreshLayout;
+    protected View layoutSpinnerOverlay;
+
+    // 2. Override the default ContentView manager to wrap child layouts automatically
+    @Override
+    public void setContentView(int layoutResID) {
+        // If it's your login page, let it pass through raw without inheriting spinners or swipe listeners
+        if (this.getClass().getSimpleName().equals("MainActivity")) {
+            super.setContentView(layoutResID);
+            return;
+        }
+
+        // Otherwise, inflate our custom wrapped template container
+        View baseLayout = getLayoutInflater().inflate(R.layout.activity_base, null);
+        android.widget.FrameLayout contentFrame = baseLayout.findViewById(R.id.baseActivityContentFrame);
+
+        // Inflate the child screen design straight into the core window frame space
+        getLayoutInflater().inflate(layoutResID, contentFrame, true);
+        super.setContentView(baseLayout);
+
+        // Bind handles globally
+        swipeRefreshLayout = baseLayout.findViewById(R.id.globalSwipeRefresh);
+        layoutSpinnerOverlay = baseLayout.findViewById(R.id.layoutGlobalSpinnerOverlay);
+
+        // Style the native swipe pull-down loading ring to match your CareBuddy red theme color
+        if (swipeRefreshLayout != null) {
+            swipeRefreshLayout.setColorSchemeColors(Color.parseColor("#d1544e"));
+            swipeRefreshLayout.setOnRefreshListener(this::onPageSwipedToRefresh);
+        }
+    }
+
+    // 3. Global controls you can trigger from ANY activity file instantly
+    public void showLoadingSpinner(boolean show) {
+        if (layoutSpinnerOverlay != null) {
+            runOnUiThread(() -> layoutSpinnerOverlay.setVisibility(show ? View.VISIBLE : View.GONE));
+        }
+    }
+
+    public void hideSwipeRefreshRing() {
+        if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
+            runOnUiThread(() -> swipeRefreshLayout.setRefreshing(false));
+        }
+    }
+
+    // 4. Overridable hook catch engine handles swipe executions gracefully
+    protected void onPageSwipedToRefresh() {
+        Log.d("CAREBUDDY_NAV", "Global swipe-to-refresh invoked on: " + this.getClass().getSimpleName());
+        // Default backup action clears the ring loop after 1.5 seconds if the child view doesn't override it
+        new Handler(Looper.getMainLooper()).postDelayed(this::hideSwipeRefreshRing, 1500);
+    }
+
     protected String getFriendlyDiseaseName(String type) {
         if (type == null) return "Unknown Issue";
         switch (type.toUpperCase()) {
@@ -193,8 +245,8 @@ public class BaseActivity extends AppCompatActivity {
                                 diseaseCounts.put(friendlyName, diseaseCounts.getOrDefault(friendlyName, 0) + 1);
 
                                 // 2. CRITICAL: Automatically push Individual alerts to Cloud
-                                checkAndPushBackgroundNotif("High Risk: " + friendlyName,
-                                        studentName + " needs attention.", "URGENT", token);
+                                //checkAndPushBackgroundNotif("High Risk: " + friendlyName,
+                                //        studentName + " needs attention.", "URGENT", token);
                             }
                         }
 
@@ -227,92 +279,56 @@ public class BaseActivity extends AppCompatActivity {
 
     private void checkAndPushBackgroundNotif(String title, String message, String type, String token) {
         String teacherId = prefs.getString("teacher_id", "");
-
-        try {
-            // --- FIXED: Natively URL encode spaces, colons, and punctuation to protect the network query path ---
-            String encodedTitle = java.net.URLEncoder.encode(title, "UTF-8");
-            String encodedMessage = java.net.URLEncoder.encode(message, "UTF-8");
-
-            String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + teacherId +
-                    "&title=eq." + encodedTitle + "&message=eq." + encodedMessage + "&select=id";
-
-            Request req = new Request.Builder()
-                    .url(url)
-                    .addHeader("apikey", SUPABASE_ANON_KEY)
-                    .addHeader("Authorization", "Bearer " + token) // Ensures authorization reads cleanly
-                    .build();
-
-            client.newCall(req).enqueue(new Callback() {
-                @Override
-                public void onResponse(Call call, Response response) throws IOException {
-                    try (Response resp = response) { // Safely handles response stream closure
-                        if (resp.isSuccessful() && resp.body() != null) {
-                            JSONArray existing = new JSONArray(resp.body().string());
-                            if (existing.length() == 0) {
-                                // Genuinely new item. Safely insert row.
-                                pushNotificationToSupabase(title, message, type, teacherId, token);
-                            } else {
-                                Log.d("CAREBUDDY_BASE", "Duplicate detected in history, skipping write: " + title);
-                            }
-                        }
-                    } catch (Exception e) { e.printStackTrace(); }
-                }
-                @Override public void onFailure(Call call, IOException e) {
-                    Log.e("CAREBUDDY_BASE", "Check network invocation failed", e);
-                }
-            });
-
-        } catch (java.io.UnsupportedEncodingException e) {
-            Log.e("CAREBUDDY_BASE", "Encoding failed routing parameter check", e);
-        }
+        // We are removing the check for existing notifications here.
+        // It will now push EVERY time.
+        pushNotificationToSupabase(title, message, type, teacherId, token);
     }
 
-
     protected void pushNotificationToSupabase(String title, String message, String type, String tId, String token) {
-        try {
-            JSONObject payload = new JSONObject();
-            payload.put("teacher_id", tId);
-            payload.put("title", title);
-            payload.put("message", message);
-            payload.put("type", type);
-            payload.put("priority", "URGENT");
-            payload.put("is_read", false);
+        // Use a persistent thread that lives outside the activity lifecycle
+        new Thread(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("teacher_id", tId);
+                payload.put("title", title);
+                payload.put("message", message);
+                payload.put("type", type);
+                payload.put("priority", "URGENT");
+                payload.put("is_read", false);
 
-            String savedKindergartenId = prefs.getString("kindergarten_id", null);
-            if (savedKindergartenId != null && !savedKindergartenId.trim().isEmpty()) {
-                payload.put("kindergarten_id", savedKindergartenId);
-            }
+                String savedKindergartenId = prefs.getString("kindergarten_id", "");
+                if (!savedKindergartenId.isEmpty()) {
+                    payload.put("kindergarten_id", savedKindergartenId);
+                }
 
-            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json"));
-            Request req = new Request.Builder()
-                    .url(SUPABASE_URL + "/rest/v1/notifications")
-                    .post(body)
-                    .addHeader("apikey", SUPABASE_ANON_KEY)
-                    .addHeader("Authorization", "Bearer " + token)
-                    .addHeader("Prefer", "resolution=merge-duplicates")
-                    .build();
+                RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json"));
+                Request req = new Request.Builder()
+                        .url(SUPABASE_URL + "/rest/v1/notifications")
+                        .post(body)
+                        .addHeader("apikey", SUPABASE_ANON_KEY)
+                        .addHeader("Authorization", "Bearer " + token)
+                        .addHeader("Prefer", "resolution=merge-duplicates")
+                        .build();
 
-            client.newCall(req).enqueue(new Callback() {
-                @Override
-                public void onResponse(Call call, Response response) throws IOException {
+                // .execute() is synchronous and ensures the call finishes even if the Activity stops
+                try (Response response = client.newCall(req).execute()) {
                     if (response.isSuccessful()) {
-                        Log.d("CAREBUDDY_BASE", "Notification synced successfully (or duplicate merged)");
-                        runOnUiThread(() -> updateDotVisibility(true));
+                        Log.d("CAREBUDDY_BASE", "Notification pushed successfully.");
                     } else {
-                        Log.e("CAREBUDDY_BASE", "Push failed code: " + response.code());
+                        Log.e("CAREBUDDY_BASE", "Push failed: " + response.code() + " " + response.body().string());
                     }
                 }
-                @Override public void onFailure(Call call, IOException e) {
-                    Log.e("CAREBUDDY_BASE", "Network failure on notification push", e);
-                }
-            });
-        } catch (Exception e) { e.printStackTrace(); }
+            } catch (Exception e) {
+                Log.e("CAREBUDDY_BASE", "Critical push failure", e);
+            }
+        }).start();
     }
 
     protected void updateDotVisibility(boolean show) {
-        View dot = findViewById(R.id.vNotificationDot);
+        // FIX: Added robust view container safety validation to prevent runtime crash variables
+        final View dot = findViewById(R.id.vNotificationDot);
         if (dot != null) {
-            dot.setVisibility(show ? View.VISIBLE : View.GONE);
+            runOnUiThread(() -> dot.setVisibility(show ? View.VISIBLE : View.GONE));
         }
     }
 

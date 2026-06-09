@@ -127,14 +127,29 @@ public class DashboardActivity extends BaseActivity {
             } else if (id == R.id.nav_analytics) {
                 drawerLayout.closeDrawer(GravityCompat.START);
                 startActivity(new Intent(DashboardActivity.this, TeacherAnalyticsActivity.class));
+                finish(); // Keeps tasks lightweight
+            } else if (id == R.id.nav_settings) {
+                drawerLayout.closeDrawer(GravityCompat.START);
+                startActivity(new Intent(DashboardActivity.this, SettingsActivity.class));
+                finish(); // Routes cleanly to settings hub
             }
             return true;
         });
     }
 
     @Override
+    protected void onPageSwipedToRefresh() {
+        Log.d("CAREBUDDY_DASH", "User triggered swipe refresh, updating class indices...");
+        // Re-triggers your baseline dataset synchronization pipeline
+        fetchClassesData();
+    }
+
+
+    @Override
     protected void onResume() {
         super.onResume();
+        // Displays the global material indeterminate spinner over the UI layout container
+        showLoadingSpinner(true);
         fetchClassesData();
     }
 
@@ -151,6 +166,12 @@ public class DashboardActivity extends BaseActivity {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 Log.e("CAREBUDDY_DASH", "Failed to fetch classes", e);
+                // --- FIX: Stop the loaders on failure ---
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(DashboardActivity.this, "Network Error: Failed to load classes", Toast.LENGTH_SHORT).show();
+                });
             }
 
             @Override
@@ -201,7 +222,15 @@ public class DashboardActivity extends BaseActivity {
     private void fetchStudentsForDashboard(String classIds, String token) {
         repository.fetchStudents(classIds, token, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_DASH", "Failed to fetch students", e);
+                // --- FIX: Stop the loaders on failure ---
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(DashboardActivity.this, "Network Error: Failed to load student data", Toast.LENGTH_SHORT).show();
+                });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
@@ -238,7 +267,15 @@ public class DashboardActivity extends BaseActivity {
 
         repository.fetchHealthRecords(studentIds, startOfWeekDate, token, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_DASH", "Failed to fetch health records", e);
+                // --- FIX: Stop the loaders on failure ---
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(DashboardActivity.this, "Network Error: Failed to load updates", Toast.LENGTH_SHORT).show();
+                });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
@@ -296,6 +333,9 @@ public class DashboardActivity extends BaseActivity {
                         ((ProgressBar) findViewById(R.id.pbOverallProgress)).setProgress(finalOverallProgress);
                         ((TextView) findViewById(R.id.tvOverallPercentage)).setText(finalOverallProgress + "%");
                         ((TextView) findViewById(R.id.tvClassesCompleted)).setText(finalCompletedClasses + "/" + classList.size() + " Class Completed");
+
+                        showLoadingSpinner(false);   // Dismisses full-screen loader overlay
+                        hideSwipeRefreshRing();
                     });
                 } catch (Exception e) { e.printStackTrace(); }
             }
@@ -368,4 +408,6 @@ public class DashboardActivity extends BaseActivity {
         startActivity(intent);
         finish();
     }
+
+
 }

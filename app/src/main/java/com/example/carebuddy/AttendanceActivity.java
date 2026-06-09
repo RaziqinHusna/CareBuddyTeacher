@@ -77,6 +77,19 @@ public class AttendanceActivity extends BaseActivity {
         btnSubmitAttendance.setOnClickListener(v -> submitAttendanceData());
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        showLoadingSpinner(true);
+        fetchStudentsForAttendance();
+    }
+
+    @Override
+    protected void onPageSwipedToRefresh() {
+        Log.d("CAREBUDDY_ATTENDANCE", "Reloading attendance lists...");
+        fetchStudentsForAttendance();
+    }
+
     public void openFilePickerForStudent(int position) {
         this.targetStudentPositionMapping = position;
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
@@ -132,31 +145,46 @@ public class AttendanceActivity extends BaseActivity {
     }
 
     private void fetchStudentsForAttendance() {
-        if (classId == null) return;
+        if (classId == null) {
+            showLoadingSpinner(false);
+            hideSwipeRefreshRing();
+            return;
+        }
         String accessToken = prefs.getString("access_token", "");
 
         repository.fetchDetailedStudentsByClass(classId, accessToken, new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 Log.e("CAREBUDDY_ATT", "Failed to fetch student list", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(AttendanceActivity.this, "Failed to load students.", Toast.LENGTH_SHORT).show();
+                });
             }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                 try (Response resp = response) {
-                    if (!resp.isSuccessful() || resp.body() == null) return;
-                    JSONArray jsonArray = new JSONArray(resp.body().string());
-                    studentList.clear();
-                    for (int i = 0; i < jsonArray.length(); i++) {
-                        JSONObject obj = jsonArray.getJSONObject(i);
-                        studentList.add(new AttendanceStudentModel(
-                                obj.optString("id"),
-                                obj.optString("full_name", "Unknown"),
-                                obj.optString("image_url", "")
-                        ));
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray jsonArray = new JSONArray(resp.body().string());
+                        studentList.clear();
+                        for (int i = 0; i < jsonArray.length(); i++) {
+                            JSONObject obj = jsonArray.getJSONObject(i);
+                            studentList.add(new AttendanceStudentModel(
+                                    obj.optString("id"),
+                                    obj.optString("full_name", "Unknown"),
+                                    obj.optString("image_url", "")
+                            ));
+                        }
+                        fetchExistingAttendance(accessToken);
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                     }
-                    fetchExistingAttendance(accessToken);
-                } catch (Exception e) { e.printStackTrace(); }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -166,7 +194,12 @@ public class AttendanceActivity extends BaseActivity {
         repository.fetchAttendanceByClassAndDateAll(classId, todayDate, token, new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                runOnUiThread(() -> adapter.notifyDataSetChanged());
+                Log.e("CAREBUDDY_ATT", "Failed loading present history keys", e);
+                runOnUiThread(() -> {
+                    adapter.notifyDataSetChanged();
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                });
             }
 
             @Override
@@ -187,7 +220,11 @@ public class AttendanceActivity extends BaseActivity {
                         }
                     }
                 } catch (Exception e) { e.printStackTrace(); }
-                runOnUiThread(() -> adapter.notifyDataSetChanged());
+                runOnUiThread(() -> {
+                    adapter.notifyDataSetChanged();
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                });
             }
         });
     }
@@ -203,6 +240,7 @@ public class AttendanceActivity extends BaseActivity {
 
         btnSubmitAttendance.setEnabled(false);
         btnSubmitAttendance.setText("Saving...");
+        showLoadingSpinner(true); // Fire foreground overlay blocker
 
         String accessToken = prefs.getString("access_token", "");
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
@@ -220,21 +258,27 @@ public class AttendanceActivity extends BaseActivity {
             }
         } catch (Exception e) {
             resetButton();
+            showLoadingSpinner(false);
             return;
         }
 
-        // Optimized: Uses single network invocation executing database Upserts atomically
         RequestBody body = RequestBody.create(payloadArray.toString(), MediaType.parse("application/json; charset=utf-8"));
         repository.upsertAttendanceRecords(body, accessToken, new Callback() {
             @Override
             public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                runOnUiThread(() -> resetButton());
+                Log.e("CAREBUDDY_ATT", "Failed pushing modifications upward", e);
+                runOnUiThread(() -> {
+                    resetButton();
+                    showLoadingSpinner(false);
+                    Toast.makeText(AttendanceActivity.this, "Network Error.", Toast.LENGTH_SHORT).show();
+                });
             }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                 try (Response resp = response) {
                     runOnUiThread(() -> {
+                        showLoadingSpinner(false);
                         if (resp.isSuccessful()) {
                             Toast.makeText(AttendanceActivity.this, "Attendance Saved! ✅", Toast.LENGTH_LONG).show();
                             finish();

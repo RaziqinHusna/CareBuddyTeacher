@@ -41,6 +41,7 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -149,6 +150,8 @@ public class HealthCheckActivity extends BaseActivity {
                 }
             }
     );
+
+
 
     // resize image to avoid network timeout
     private Bitmap getResizedBitmap(Bitmap image, int maxSize) {
@@ -307,13 +310,59 @@ public class HealthCheckActivity extends BaseActivity {
         }
     }
 
+    private double calculateImageSharpness(Bitmap bitmap) {
+        Bitmap smallBitmap = Bitmap.createScaledBitmap(bitmap, 200, 200, false);
+        int width = smallBitmap.getWidth();
+        int height = smallBitmap.getHeight();
+        int[] pixels = new int[width * height];
+        smallBitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+
+        double[] grays = new double[pixels.length];
+        for (int i = 0; i < pixels.length; i++) {
+            int p = pixels[i];
+            grays[i] = 0.299 * ((p >> 16) & 0xff) + 0.587 * ((p >> 8) & 0xff) + 0.114 * (p & 0xff);
+        }
+
+        double mean = 0;
+        double[] laplacian = new double[pixels.length];
+        for (int y = 1; y < height - 1; y++) {
+            for (int x = 1; x < width - 1; x++) {
+                int idx = y * width + x;
+                double lap = (grays[idx] * -4) + grays[idx - 1] + grays[idx + 1] + grays[idx - width] + grays[idx + width];
+                laplacian[idx] = lap;
+                mean += lap;
+            }
+        }
+        mean /= pixels.length;
+        double variance = 0;
+        for (double v : laplacian) variance += Math.pow(v - mean, 2);
+        return variance / pixels.length;
+    }
+
     // Use this to completely isolate the AI input from the Privacy processing
     private void censorEyesAndUpload(String filePath) {
-        Toast.makeText(this, "Analyzing image...", Toast.LENGTH_SHORT).show();
+        showLoadingSpinner(true);
+        //Toast.makeText(this, "Analyzing image...", Toast.LENGTH_SHORT).show();
 
         try {
             File imgFile = new File(filePath);
             Bitmap originalBitmap = BitmapFactory.decodeFile(imgFile.getAbsolutePath());
+
+            if (originalBitmap == null) {
+                showLoadingSpinner(false);
+                Toast.makeText(this, "Failed to load image file.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // Now run the check
+            double sharpness = calculateImageSharpness(originalBitmap);
+            Log.d("BLUR_CHECK", "Sharpness: " + sharpness);
+
+            if (calculateImageSharpness(originalBitmap) < 12.0) {
+                showLoadingSpinner(false);
+                Toast.makeText(this, "Image is too blurry! Please retake.", Toast.LENGTH_LONG).show();
+                return;
+            }
 
             // 1. AI PATH: The original, untouched bitmap
             Bitmap pureImageForAI = originalBitmap.copy(originalBitmap.getConfig(), true);
@@ -365,7 +414,8 @@ public class HealthCheckActivity extends BaseActivity {
                 }
             });
         } catch (Exception e) {
-            Toast.makeText(this, "Processing failed.", Toast.LENGTH_SHORT).show();
+            showLoadingSpinner(false);
+            Toast.makeText(this, "Image processing failed.", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -636,12 +686,17 @@ public class HealthCheckActivity extends BaseActivity {
                     try {
                         String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl));
-                        intent.setPackage("com.whatsapp");
                         startActivity(intent);
+
+                        Toast.makeText(HealthCheckActivity.this, "Redirecting to WhatsApp.", Toast.LENGTH_LONG).show();
+
+                        // REMOVE THE finish(); LINE BELOW
+                        // finish();
+
                     } catch (Exception e) {
-                        String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)));
+                        Toast.makeText(HealthCheckActivity.this, "WhatsApp not installed.", Toast.LENGTH_SHORT).show();
                     }
+                    // By removing finish(), the user remains on HealthCheckActivity
                 });
             }
 
@@ -767,7 +822,8 @@ public class HealthCheckActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // Force the app to re-check the database every time this screen becomes active
+        // Start spinner only when we are actually performing the network tasks
+        showLoadingSpinner(true);
         fetchWeeklyHealthChecks();
         fetchTodayStatus();
     }
@@ -1106,6 +1162,9 @@ public class HealthCheckActivity extends BaseActivity {
     private void fetchTodayStatus() {
         if (studentId == null) return;
 
+        // Trigger the loading spinner if this is part of the initial page load chain
+        showLoadingSpinner(true);
+
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
         String accessToken = prefs.getString("access_token", "");
 
@@ -1120,16 +1179,24 @@ public class HealthCheckActivity extends BaseActivity {
         client.newCall(request).enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                runOnUiThread(() -> cvStatusPill.setVisibility(android.view.View.GONE));
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    cvStatusPill.setVisibility(android.view.View.GONE);
+                    Toast.makeText(HealthCheckActivity.this, "Network error. Please check your connection and refresh again.", Toast.LENGTH_SHORT).show();
+                });
             }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try {
-                        JSONArray jsonArray = new JSONArray(response.body().string());
+                try (ResponseBody responseBody = response.body()) {
+                    if (response.isSuccessful() && responseBody != null) {
+                        JSONArray jsonArray = new JSONArray(responseBody.string());
 
                         runOnUiThread(() -> {
+                            showLoadingSpinner(false);
+                            hideSwipeRefreshRing();
+
                             if (jsonArray.length() > 0) {
                                 JSONObject firstRecord = jsonArray.optJSONObject(0);
                                 String finalStatus = firstRecord != null ? firstRecord.optString("status", "None") : "None";
@@ -1137,28 +1204,35 @@ public class HealthCheckActivity extends BaseActivity {
                                 cvStatusPill.setVisibility(android.view.View.VISIBLE);
 
                                 if (finalStatus.equalsIgnoreCase("Present")) {
-                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#E8F5E9")); // Light Green
-                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#2E7D32")); // Dark Green
+                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#E8F5E9"));
+                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#2E7D32"));
                                     tvTodayStatus.setText("✅ Present");
                                 } else if (finalStatus.equalsIgnoreCase("Absent")) {
-                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#FFEBEE")); // Light Red
-                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#C62828")); // Dark Red
+                                    cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#FFEBEE"));
+                                    tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#C62828"));
                                     tvTodayStatus.setText("❌ Absent");
-                                }
-                                else {
+                                } else {
                                     cvStatusPill.setVisibility(android.view.View.GONE);
                                 }
                             } else {
-                                // No attendance has been recorded for this student yet today
                                 cvStatusPill.setVisibility(android.view.View.VISIBLE);
-                                cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#F1F5F9")); // Light Grey
-                                tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#64748B")); // Slate Grey
+                                cvStatusPill.setCardBackgroundColor(android.graphics.Color.parseColor("#F1F5F9"));
+                                tvTodayStatus.setTextColor(android.graphics.Color.parseColor("#64748B"));
                                 tvTodayStatus.setText("⚪ Unmarked");
                             }
                         });
-                    } catch (Exception e) {
-                        e.printStackTrace();
+                    } else {
+                        runOnUiThread(() -> {
+                            showLoadingSpinner(false);
+                            hideSwipeRefreshRing();
+                        });
                     }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> {
+                        showLoadingSpinner(false);
+                        hideSwipeRefreshRing();
+                    });
                 }
             }
         });

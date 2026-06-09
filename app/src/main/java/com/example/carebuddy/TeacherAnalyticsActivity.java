@@ -94,6 +94,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         startAnalyticsFetchChain();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        showLoadingSpinner(true);
+        startAnalyticsFetchChain();
+    }
+
     private void setupHeaderData() {
         String teacherName = prefs.getString("teacher_name", "Teacher");
         tvWelcomeName.setText("Welcome, Teacher " + teacherName + "!");
@@ -105,15 +112,21 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         btnSignOut.setOnClickListener(v -> signOutUser());
     }
 
+    // REPLACE the setupSidebarNavigation() method inside TeacherAnalyticsActivity.java with this:
     private void setupSidebarNavigation() {
         navigationView.setCheckedItem(R.id.nav_analytics);
         navigationView.setNavigationItemSelectedListener(item -> {
             int id = item.getItemId();
             if (id == R.id.nav_dashboard) {
-                startActivity(new Intent(this, DashboardActivity.class));
+                drawerLayout.closeDrawer(GravityCompat.START);
+                startActivity(new Intent(TeacherAnalyticsActivity.this, DashboardActivity.class));
                 finish();
             } else if (id == R.id.nav_analytics) {
                 drawerLayout.closeDrawer(GravityCompat.START);
+            } else if (id == R.id.nav_settings) { // <-- ADDED THIS BLOCK
+                drawerLayout.closeDrawer(GravityCompat.START);
+                startActivity(new Intent(TeacherAnalyticsActivity.this, SettingsActivity.class));
+                finish();
             }
             return true;
         });
@@ -148,6 +161,12 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         btnTimeWeek.setOnClickListener(v -> switchTimeframe("WEEK", btnTimeWeek, btnTimeMonth, btnTimeYear));
         btnTimeMonth.setOnClickListener(v -> switchTimeframe("MONTH", btnTimeMonth, btnTimeWeek, btnTimeYear));
         btnTimeYear.setOnClickListener(v -> switchTimeframe("YEAR", btnTimeYear, btnTimeWeek, btnTimeMonth));
+    }
+
+    @Override
+    protected void onPageSwipedToRefresh() {
+        Log.d("CAREBUDDY_ANALYTICS", "Refreshing Trend...");
+        startAnalyticsFetchChain();
     }
 
     private void switchTimeframe(String timeframe, Button activeBtn, Button inactive1, Button inactive2) {
@@ -194,11 +213,21 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private void startAnalyticsFetchChain() {
         String teacherId = prefs.getString("teacher_id", "");
         String accessToken = prefs.getString("access_token", "");
-        if (teacherId.isEmpty() || accessToken.isEmpty()) return;
+        if (teacherId.isEmpty() || accessToken.isEmpty()) {
+            showLoadingSpinner(false);
+            hideSwipeRefreshRing();
+            return;
+        }
 
         repository.fetchClasses(teacherId, accessToken, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_ANALYTICS", "Failed fetching classes network stack", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
@@ -210,9 +239,18 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                             classIds.append(classes.getJSONObject(i).optString("id"));
                             if (i < classes.length() - 1) classIds.append(",");
                         }
-                        if (classIds.length() > 0) fetchStudentsForAnalytics(classIds.toString(), accessToken);
+                        if (classIds.length() > 0) {
+                            fetchStudentsForAnalytics(classIds.toString(), accessToken);
+                        } else {
+                            runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                        }
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                     }
-                } catch (Exception e) { e.printStackTrace(); }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -220,7 +258,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private void fetchStudentsForAnalytics(String classIds, String token) {
         repository.fetchStudents(classIds, token, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_ANALYTICS", "Failed fetching student rosters", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
@@ -232,9 +276,18 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                             studentIds.append(students.getJSONObject(i).optString("id"));
                             if (i < students.length() - 1) studentIds.append(",");
                         }
-                        if (studentIds.length() > 0) fetchHealthRecords(studentIds.toString(), token);
+                        if (studentIds.length() > 0) {
+                            fetchHealthRecords(studentIds.toString(), token);
+                        } else {
+                            runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                        }
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                     }
-                } catch (Exception e) { e.printStackTrace(); }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -243,7 +296,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         String startDate = calculateStartDateString();
         repository.fetchHealthRecords(studentIds, startDate, token, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_ANALYTICS", "Failed fetching baseline health records", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
@@ -251,8 +310,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                     if (resp.isSuccessful() && resp.body() != null) {
                         sharedHealthRecords = new JSONArray(resp.body().string());
                         fetchAttendanceRecords(studentIds, token);
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                     }
-                } catch (Exception e) { e.printStackTrace(); }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -261,7 +325,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         String startDate = calculateStartDateString();
         repository.fetchAttendanceRecords(studentIds, startDate, token, new Callback() {
             @Override
-            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_ANALYTICS", "Failed fetching attendance indices", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                });
+            }
 
             @Override
             public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
@@ -269,8 +339,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                     if (resp.isSuccessful() && resp.body() != null) {
                         JSONArray attendanceRecords = new JSONArray(resp.body().string());
                         processAllAnalyticsData(sharedHealthRecords, attendanceRecords);
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                     }
-                } catch (Exception e) { e.printStackTrace(); }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
+                }
             }
         });
     }
@@ -440,6 +515,9 @@ public class TeacherAnalyticsActivity extends BaseActivity {
             lineDataSet.setValueTextSize(10f);
             lineChartAttendance.setData(new LineData(lineDataSet));
             lineChartAttendance.invalidate();
+
+            showLoadingSpinner(false);   // Shuts down central overlay
+            hideSwipeRefreshRing();
         });
     }
 

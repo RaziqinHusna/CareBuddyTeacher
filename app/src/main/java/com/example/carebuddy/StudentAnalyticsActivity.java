@@ -83,6 +83,20 @@ public class StudentAnalyticsActivity extends BaseActivity {
         fetchHealthReceipts();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        showLoadingSpinner(true);
+        fetchAttendanceRate();
+        fetchHealthReceipts();
+    }
+
+    @Override
+    protected void onPageSwipedToRefresh() {
+        fetchAttendanceRate();
+        fetchHealthReceipts();
+    }
+
     private void showFilterDialog() {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -174,7 +188,13 @@ public class StudentAnalyticsActivity extends BaseActivity {
 
         client.newCall(request).enqueue(new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(Call call, IOException e) {
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(StudentAnalyticsActivity.this, "Network error. Please check your connection and refresh.", Toast.LENGTH_SHORT).show();
+                });
+            }
 
             @Override
             public void onResponse(Call call, Response response) throws IOException {
@@ -215,9 +235,12 @@ public class StudentAnalyticsActivity extends BaseActivity {
                 .url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
 
         client.newCall(request).enqueue(new Callback() {
-            @Override
             public void onFailure(Call call, IOException e) {
-                runOnUiThread(() -> Toast.makeText(StudentAnalyticsActivity.this, "Network error", Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(StudentAnalyticsActivity.this, "Network error. Please check your connection and refresh again.", Toast.LENGTH_SHORT).show();
+                });
             }
 
             @Override
@@ -262,10 +285,14 @@ public class StudentAnalyticsActivity extends BaseActivity {
                             displayReceiptList.clear();
                             displayReceiptList.addAll(allReceiptList); // Show all by default
                             adapter.notifyDataSetChanged();
+                            showLoadingSpinner(false);
+                            hideSwipeRefreshRing();
                         });
+                    } else {
+                        runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                     }
                 } catch (Exception e) {
-                    e.printStackTrace();
+                    runOnUiThread(() -> { showLoadingSpinner(false); hideSwipeRefreshRing(); });
                 }
             }
         });

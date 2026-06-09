@@ -178,7 +178,9 @@ public class FluCheckActivity extends BaseActivity {
                 @Override
                 public void onFailure(Call call, IOException e) {
                     runOnUiThread(() -> {
-                        Toast.makeText(FluCheckActivity.this, "Network Error", Toast.LENGTH_SHORT).show();
+                        showLoadingSpinner(false); // STOP LOADING
+                        hideSwipeRefreshRing();
+                        Toast.makeText(FluCheckActivity.this, "Network error. Check connection and try again.", Toast.LENGTH_LONG).show();
                         dialog.dismiss();
                     });
                 }
@@ -262,10 +264,11 @@ public class FluCheckActivity extends BaseActivity {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl));
                         intent.setPackage("com.whatsapp");
                         startActivity(intent);
+                        Toast.makeText(FluCheckActivity.this, "Success: Alert message sent via WhatsApp!", Toast.LENGTH_LONG).show();
                     } catch (Exception e) {
-                        String whatsappUrl = "https://api.whatsapp.com/send?phone=" + finalPhone + "&text=" + Uri.encode(messageTemplate);
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl)));
+                        Toast.makeText(FluCheckActivity.this, "WhatsApp not installed.", Toast.LENGTH_SHORT).show();
                     }
+                    finish();
                 }
                 finish(); // Finish activity layout context execution cleanly
             });

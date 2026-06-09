@@ -156,12 +156,16 @@ public class NotificationActivity extends BaseActivity {
 
 
 
+        showLoadingSpinner(true);
         fetchCloudNotifications();
-
         fetchTeacherClassesForNewAlerts();
 
     }
 
+    @Override
+    protected void onPageSwipedToRefresh() {
+        fetchCloudNotifications();
+    }
 
 
     private void showFilterDialog() {
@@ -237,8 +241,6 @@ public class NotificationActivity extends BaseActivity {
         dialog.show();
 
     }
-
-
 
     private void applyFilters() {
 
@@ -324,11 +326,6 @@ public class NotificationActivity extends BaseActivity {
 
     }
 
-
-
-
-// Updated Helper: Checks title AND message to be 100% sure it's a unique alert
-
     private boolean isDuplicate(String title, String message) {
 
         for (NotificationModel m : allNotifications) {
@@ -345,136 +342,115 @@ public class NotificationActivity extends BaseActivity {
 
     }
 
-
-
     private void fetchCloudNotifications() {
-
         String teacherId = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("teacher_id", "");
-
         String kindergartenId = prefs.getString("kindergarten_id", "");
-
         String accessToken = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE).getString("access_token", "");
-
-
 
         String url = SUPABASE_URL + "/rest/v1/notifications?or=(teacher_id.eq." + teacherId + ",kindergarten_id.eq." + kindergartenId + ")&select=*&order=created_at.desc";
 
         Request request = new Request.Builder()
-
                 .url(url)
-
                 .addHeader("apikey", getString(R.string.supabase_anon_key))
-
                 .addHeader("Authorization", "Bearer " + accessToken)
-
                 .build();
 
-
-
         new okhttp3.OkHttpClient().newCall(request).enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
+                Log.e("CAREBUDDY_NOTIF", "Cloud fetch failed", e);
+                runOnUiThread(() -> {
+                    showLoadingSpinner(false);
+                    hideSwipeRefreshRing();
+                    Toast.makeText(NotificationActivity.this, "Network error. Please check your connection and refresh.", Toast.LENGTH_LONG).show();
+                });
+            }
 
             @Override
-
-            public void onFailure(Call call, IOException e) { Log.e("CAREBUDDY_NOTIF", "Cloud fetch failed", e); }
-
-
-
-            @Override
-
             public void onResponse(Call call, Response response) throws IOException {
-
                 try (ResponseBody body = response.body()) {
-
                     if (response.isSuccessful() && body != null) {
-
                         JSONArray jsonArray = new JSONArray(body.string());
-
+                        // Clear existing notifications
                         allNotifications.clear();
 
-
-
-                        SimpleDateFormat dbFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
-
-                        dbFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-
-
-
+                        // Log all titles for debugging
                         for (int i = 0; i < jsonArray.length(); i++) {
-
                             JSONObject obj = jsonArray.getJSONObject(i);
-
                             String title = obj.optString("title", "");
+                            Log.d("NOTIF_TITLE", "Fetched notification title: " + title);
+                        }
 
+                        // Filter and add all notifications, including high-risk alerts
+                        // REPLACE the for-loop inside fetchCloudNotifications with this:
+                        for (int i = 0; i < jsonArray.length(); i++) {
+                            JSONObject obj = jsonArray.getJSONObject(i);
+                            String title = obj.optString("title", "");
+                            String message = obj.optString("message", "");
 
+                            // LOG EVERYTHING FOR DEBUGGING
+                            Log.d("DEBUG_NOTIF", "Processing: " + title + " | " + message);
 
-// Drop background scanner text patterns AND filter out school-wide macro admin logs
-
-                            if (title.equals("High Risk: Head Lice") ||
-
-                                    title.equals("High Risk: HFMD") ||
-
-                                    title.equals("High Risk: Influenza") ||
-
-                                    title.contains("SCHOOL-WIDE CRITICAL ALERT")) { // <-- DROPS ADMIN NOTIFICATION
-
+                            // ONLY filter out specific unwanted macro alerts.
+                            // If you want ALL high-risk alerts, remove the complex filter.
+                            if (title.contains("SCHOOL-WIDE CRITICAL ALERT")) {
                                 continue;
+                            }
 
+                            JSONObject metadata = obj.optJSONObject("metadata");
+                            Date date;
+                            // Replace the previous parsing block with this:
+                            try {
+                                SimpleDateFormat dbFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault());
+                                dbFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC")); // Parse from UTC
+                                Date utcDate = dbFormat.parse(obj.getString("created_at").substring(0, 19));
+
+                                // Do NOT create a new Date object. Just keep the long timestamp.
+                                // We will handle the timezone display in the Adapter or format it right here.
+                                SimpleDateFormat malaysiaFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+                                malaysiaFormat.setTimeZone(java.util.TimeZone.getTimeZone("GMT+8")); // Force Malaysia Time
+
+                                // Parse it back to a Date object that reflects the +8 offset
+                                date = malaysiaFormat.parse(malaysiaFormat.format(utcDate));
+                            } catch (Exception e) {
+                                date = new Date();
                             }
 
 
-
-                            JSONObject metadata = obj.optJSONObject("metadata");
-
-
-
-                            Date date;
-
-                            try { date = dbFormat.parse(obj.getString("created_at")); }
-
-                            catch (Exception e) { date = new Date(); }
-
-
-
                             allNotifications.add(new NotificationModel(
-
-                                    obj.getString("id"),
-
+                                    obj.optString("id"),
                                     title,
-
-                                    obj.getString("message"),
-
-                                    obj.getString("priority"),
-
-                                    obj.getString("type"),
-
+                                    message,
+                                    obj.optString("priority", "NORMAL"),
+                                    obj.optString("type", "SYSTEM"),
                                     date,
-
                                     metadata != null ? metadata.optString("student_id") : null,
-
                                     metadata != null ? metadata.optString("class_name") : null,
-
                                     metadata != null ? metadata.optString("db_type") : null,
-
                                     obj.optBoolean("is_read", false)
-
                             ));
-
                         }
 
-                        runOnUiThread(() -> applyFilters());
-
+                        runOnUiThread(() -> {
+                            applyFilters();
+                            showLoadingSpinner(false);
+                            hideSwipeRefreshRing();
+                        });
                     } else {
-
-                        Log.e("CAREBUDDY_NOTIF", "Fetch response failed: " + response.code() + " " + response.message());
-
+                        runOnUiThread(() -> {
+                            showLoadingSpinner(false);
+                            hideSwipeRefreshRing();
+                        });
                     }
-
-                } catch (Exception e) { e.printStackTrace(); }
-
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    runOnUiThread(() -> {
+                        showLoadingSpinner(false);
+                        hideSwipeRefreshRing();
+                    });
+                }
             }
-
         });
-
     }
 
 
@@ -532,17 +508,8 @@ public class NotificationActivity extends BaseActivity {
 
 // Check if this specific alert is already in our list (read or unread)
 
-                                if (!isDuplicate(title, message)) {
-
-// PUSH TO CLOUD instead of just adding locally
-
-// This makes it persistent and part of the "Red Dot" count
-
-                                    NotificationModel model = new NotificationModel(null, title, message, "NORMAL", "NEW_CLASS", createdAt, null, null, null, false);
-
-                                    pushNotificationToCloud(model);
-
-                                }
+                                NotificationModel model = new NotificationModel(null, title, message, "NORMAL", "NEW_CLASS", createdAt, null, null, null, false);
+                                pushNotificationToCloud(model);
 
                             }
 

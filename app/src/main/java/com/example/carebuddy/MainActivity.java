@@ -1,15 +1,22 @@
 package com.example.carebuddy;
 
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
+import android.view.Window;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+
 import org.json.JSONObject;
 import java.io.IOException;
 import okhttp3.Call;
@@ -31,9 +38,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         androidx.core.splashscreen.SplashScreen.installSplashScreen(this);
-
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
         long sessionExpiry = prefs.getLong("session_expiry", 0);
@@ -49,6 +54,11 @@ public class MainActivity extends AppCompatActivity {
         etPassword = findViewById(R.id.etPassword);
         btnLogin = findViewById(R.id.btnLogin);
         cbRememberMe = findViewById(R.id.cbRememberMe);
+        TextView tvForgetPassword = findViewById(R.id.tvForgetPassword);
+
+        if (tvForgetPassword != null) {
+            tvForgetPassword.setOnClickListener(v -> showForgotPasswordDialog());
+        }
 
         client = SupabaseClientProvider.getInstance();
 
@@ -101,8 +111,7 @@ public class MainActivity extends AppCompatActivity {
                 @Override
                 public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                     try (Response resp = response) {
-                        if (resp.body() == null) return;
-                        String responseData = resp.body().string();
+                        String responseData = resp.body() != null ? resp.body().string() : "";
 
                         runOnUiThread(() -> {
                             try {
@@ -118,6 +127,10 @@ public class MainActivity extends AppCompatActivity {
                                         String teacherName = metadata.optString("name", metadata.optString("full_name", "Teacher"));
                                         String avatarUrl = metadata.optString("avatar_url", "");
                                         String kindergartenId = metadata.optString("kindergarten_id", "");
+                                        String staffId = metadata.optString("staff_id", "TCH-001");
+                                        String phone = metadata.optString("phone", "N/A");
+
+                                        // Store values straight into local SharedPreferences safely
 
                                         SharedPreferences.Editor editor = prefs.edit();
                                         editor.putString("access_token", accessToken);
@@ -125,6 +138,9 @@ public class MainActivity extends AppCompatActivity {
                                         editor.putString("teacher_id", teacherId);
                                         editor.putString("teacher_avatar", avatarUrl);
                                         editor.putString("kindergarten_id", kindergartenId);
+                                        editor.putString("teacher_email", email);
+                                        editor.putString("teacher_staff_id", staffId);
+                                        editor.putString("teacher_phone", phone);
 
                                         long expiryTime = System.currentTimeMillis() + (1L * 60 * 60 * 1000);
                                         editor.putLong("session_expiry", expiryTime);
@@ -140,14 +156,28 @@ public class MainActivity extends AppCompatActivity {
                                         goToDashboard();
                                     } else {
                                         Toast.makeText(MainActivity.this, "Access Denied: Teachers only.", Toast.LENGTH_LONG).show();
+                                        resetButton();
                                     }
                                 } else {
-                                    Toast.makeText(MainActivity.this, "Invalid email or password", Toast.LENGTH_LONG).show();
+                                    JSONObject errorObj = new JSONObject(responseData);
+                                    String errorDescription = errorObj.optString("error_description", "").toLowerCase();
+                                    String errorMsg = errorObj.optString("error", "").toLowerCase();
+
+                                    // Direct evaluation cleanly separates wrong inputs vs complete user deletion
+                                    if (errorDescription.contains("invalid login") || errorMsg.contains("invalid_credentials")) {
+                                        Toast.makeText(MainActivity.this, "Invalid credentials. Please try again.", Toast.LENGTH_LONG).show();
+                                    } else if (errorDescription.contains("user not found") || errorDescription.contains("not found")) {
+                                        Toast.makeText(MainActivity.this, "Account revoked. Contact your administrator.", Toast.LENGTH_LONG).show();
+                                    } else if (errorDescription.contains("confirm your email")) {
+                                        Toast.makeText(MainActivity.this, "Please verify your email address first.", Toast.LENGTH_LONG).show();
+                                    } else {
+                                        Toast.makeText(MainActivity.this, "Account revoked. Contact your administrator.", Toast.LENGTH_LONG).show();
+                                    }
+                                    resetButton();
                                 }
                             } catch (Exception e) {
-                                Log.e("CAREBUDDY_LOGIN", "JSON Parsing Error: " + e.getMessage());
-                                Toast.makeText(MainActivity.this, "Error parsing server data.", Toast.LENGTH_SHORT).show();
-                            } finally {
+                                Log.e("CAREBUDDY_LOGIN", "Parsing error: " + e.getMessage());
+                                Toast.makeText(MainActivity.this, "Invalid email or password.", Toast.LENGTH_LONG).show();
                                 resetButton();
                             }
                         });
@@ -168,5 +198,61 @@ public class MainActivity extends AppCompatActivity {
     private void resetButton() {
         btnLogin.setEnabled(true);
         btnLogin.setText("Sign In");
+    }
+
+    private void showForgotPasswordDialog() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_forgot_password);
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        EditText etResetEmail = dialog.findViewById(R.id.etResetEmail);
+        Button btnSendEmail = dialog.findViewById(R.id.btnSendResetEmail);
+
+        btnSendEmail.setOnClickListener(v -> {
+            String email = etResetEmail.getText().toString().trim();
+            if (email.isEmpty()) {
+                Toast.makeText(this, "Please enter your email address", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            btnSendEmail.setEnabled(false);
+            btnSendEmail.setText("Sending...");
+
+            JSONObject jsonBody = new JSONObject();
+            try { jsonBody.put("email", email); } catch (Exception ignored) {}
+
+            RequestBody body = RequestBody.create(jsonBody.toString(), MediaType.parse("application/json; charset=utf-8"));
+            Request request = new Request.Builder()
+                    .url(SupabaseService.SUPABASE_URL + "/auth/v1/recover")
+                    .addHeader("apikey", SupabaseService.SUPABASE_ANON_KEY)
+                    .post(body)
+                    .build();
+
+            client.newCall(request).enqueue(new Callback() {
+                @Override
+                public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                    runOnUiThread(() -> {
+                        Toast.makeText(MainActivity.this, "Failed to connect to network", Toast.LENGTH_SHORT).show();
+                        btnSendEmail.setEnabled(true);
+                        btnSendEmail.setText("Send Reset Link");
+                    });
+                }
+
+                @Override
+                public void onResponse(@NonNull Call call, @NonNull Response response) {
+                    runOnUiThread(() -> {
+                        Toast.makeText(MainActivity.this, "Recovery message sent! Check your inbox to alter password.", Toast.LENGTH_LONG).show();
+                        dialog.dismiss();
+                    });
+                }
+            });
+        });
+
+        dialog.show();
     }
 }
