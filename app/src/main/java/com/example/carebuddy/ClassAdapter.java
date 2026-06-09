@@ -17,8 +17,8 @@ import java.util.List;
 
 public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHolder> {
 
-    private List<ClassModel> classList;
-    private Context context;
+    private final List<ClassModel> classList;
+    private final Context context;
 
     public ClassAdapter(Context context, List<ClassModel> classList) {
         this.context = context;
@@ -38,14 +38,12 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
 
         holder.tvClassName.setText(currentClass.getName());
 
-        // set class description or fallback text
         if (currentClass.getDescription() != null && !currentClass.getDescription().isEmpty()) {
             holder.tvClassDescription.setText(currentClass.getDescription());
         } else {
             holder.tvClassDescription.setText("No description available");
         }
 
-        // load class icon using Glide
         if (currentClass.getImageUrl() != null && !currentClass.getImageUrl().isEmpty()) {
             Glide.with(context).load(currentClass.getImageUrl()).circleCrop().into(holder.ivClassIcon);
         } else {
@@ -60,20 +58,18 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
         holder.pbClassProgress.setProgress(progressPercent);
         holder.tvProgressPercentage.setText(progressPercent + "%");
 
-        // [SCRIPT HIGHLIGHT] dynamic color coding for progress visual cues
         int colorInt;
         if (progressPercent < 33) {
-            colorInt = Color.parseColor("#d1544e"); // Red: High urgency
+            colorInt = Color.parseColor("#d1544e");
         } else if (progressPercent <= 66) {
-            colorInt = Color.parseColor("#E67E22"); // Orange: In progress
+            colorInt = Color.parseColor("#E67E22");
         } else {
-            colorInt = Color.parseColor("#27AE60"); // Green: Near completion
+            colorInt = Color.parseColor("#27AE60");
         }
 
         holder.pbClassProgress.setProgressTintList(ColorStateList.valueOf(colorInt));
         holder.tvProgressPercentage.setTextColor(colorInt);
 
-        // conditional UI: display pending count or completion checkmark
         if (pending > 0) {
             holder.tvPendingRecords.setText(pending + " student health records pending");
             holder.tvPendingRecords.setTextColor(Color.parseColor("#d1544e"));
@@ -82,7 +78,6 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
             holder.tvPendingRecords.setTextColor(Color.parseColor("#2E7D32"));
         }
 
-        // click listener to view specific student list
         holder.itemView.setOnClickListener(v -> {
             Intent intent = new Intent(context, StudentListActivity.class);
             intent.putExtra("CLASS_ID", currentClass.getId());

@@ -1,7 +1,6 @@
 package com.example.carebuddy;
 
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -10,12 +9,10 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
-import android.widget.Toast;
-
+import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
-
 import com.bumptech.glide.Glide;
 import com.github.mikephil.charting.charts.BarChart;
 import com.github.mikephil.charting.charts.LineChart;
@@ -33,66 +30,42 @@ import com.github.mikephil.charting.data.PieDataSet;
 import com.github.mikephil.charting.data.PieEntry;
 import com.github.mikephil.charting.formatter.IndexAxisValueFormatter;
 import com.google.android.material.navigation.NavigationView;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
-
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
-
 import okhttp3.Call;
 import okhttp3.Callback;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
 import okhttp3.Response;
-import okhttp3.ResponseBody;
 
 public class TeacherAnalyticsActivity extends BaseActivity {
 
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
-    private ImageView ivMenuToggle, ivTeacherProfile;
-    private TextView tvWelcomeName, btnSignOut;
-
+    private ImageView ivMenuToggle, ivTeacherProfile, ivNotification;
+    private TextView tvWelcomeName, btnSignOut, tvOutbreakDetails, tvBarChartTitle, tvLineChartTitle;
     private CardView cvOutbreakWarning;
-    private TextView tvOutbreakDetails;
-    private ImageView ivNotification;
-
     private PieChart pieChartIllness;
     private BarChart barChartTrend;
     private LineChart lineChartAttendance;
-
-    private TextView tvBarChartTitle, tvLineChartTitle;
-
     private Button btnTimeWeek, btnTimeMonth, btnTimeYear;
     private String currentTimeframe = "WEEK";
-
-    private OkHttpClient client;
-    private SharedPreferences prefs;
-
-    private static final String SUPABASE_URL = "***REMOVED***";
-    private static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
     private final int COLOR_RED = Color.parseColor("#d1544e");
     private final int COLOR_ORANGE = Color.parseColor("#E67E22");
     private final int COLOR_BLUE = Color.parseColor("#5A7184");
     private final int COLOR_GREEN = Color.parseColor("#2E7D32");
 
-    // Hold shared record states across callbacks
     private JSONArray sharedHealthRecords = new JSONArray();
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle Bundle) {
+        super.onCreate(Bundle);
         setContentView(R.layout.activity_teacher_analytics);
-
-        client = new OkHttpClient();
-        prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
 
         drawerLayout = findViewById(R.id.drawerLayout);
         navigationView = findViewById(R.id.navigationView);
@@ -101,21 +74,18 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         tvWelcomeName = findViewById(R.id.tvWelcomeName);
         btnSignOut = findViewById(R.id.btnSignOut);
         ivNotification = findViewById(R.id.ivNotification);
-        ivNotification.setOnClickListener(v -> startActivity(new Intent(this, NotificationActivity.class)));
-
         cvOutbreakWarning = findViewById(R.id.cvOutbreakWarning);
         tvOutbreakDetails = findViewById(R.id.tvOutbreakDetails);
-
         pieChartIllness = findViewById(R.id.pieChartIllness);
         barChartTrend = findViewById(R.id.barChartHealth);
         lineChartAttendance = findViewById(R.id.lineChartAttendance);
-
         tvBarChartTitle = findViewById(R.id.tvBarChartTitle);
         tvLineChartTitle = findViewById(R.id.tvLineChartTitle);
-
         btnTimeWeek = findViewById(R.id.btnTimeWeek);
         btnTimeMonth = findViewById(R.id.btnTimeMonth);
         btnTimeYear = findViewById(R.id.btnTimeYear);
+
+        ivNotification.setOnClickListener(v -> startActivity(new Intent(this, NotificationActivity.class)));
 
         setupHeaderData();
         setupSidebarNavigation();
@@ -127,12 +97,10 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private void setupHeaderData() {
         String teacherName = prefs.getString("teacher_name", "Teacher");
         tvWelcomeName.setText("Welcome, Teacher " + teacherName + "!");
-
         String avatarUrl = prefs.getString("teacher_avatar", "");
         if (!avatarUrl.isEmpty()) {
             Glide.with(this).load(avatarUrl).circleCrop().into(ivTeacherProfile);
         }
-
         ivMenuToggle.setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
         btnSignOut.setOnClickListener(v -> signOutUser());
     }
@@ -154,7 +122,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     private void setupChartsAppearance() {
         Description desc = new Description();
         desc.setText("");
-
         pieChartIllness.setDescription(desc);
         barChartTrend.setDescription(desc);
         lineChartAttendance.setDescription(desc);
@@ -190,13 +157,13 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         activeBtn.setBackgroundTintList(ColorStateList.valueOf(COLOR_RED));
         activeBtn.setTextColor(Color.WHITE);
 
+        activeBtn.setBackgroundTintList(ColorStateList.valueOf(COLOR_RED));
+        activeBtn.setTextColor(Color.WHITE);
         inactive1.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
         inactive1.setTextColor(Color.parseColor("#714320"));
-
         inactive2.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
         inactive2.setTextColor(Color.parseColor("#714320"));
 
-        // Update Text Labels dynamically to keep presentation crisp
         if (timeframe.equals("WEEK")) {
             tvBarChartTitle.setText("Health Flags (Weekly)");
             tvLineChartTitle.setText("Attendance Trend (Weekly)");
@@ -229,95 +196,78 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         String accessToken = prefs.getString("access_token", "");
         if (teacherId.isEmpty() || accessToken.isEmpty()) return;
 
-        String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=id";
-        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchClasses(teacherId, accessToken, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        JSONArray classes = new JSONArray(body.string());
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray classes = new JSONArray(resp.body().string());
                         StringBuilder classIds = new StringBuilder();
                         for (int i = 0; i < classes.length(); i++) {
                             classIds.append(classes.getJSONObject(i).optString("id"));
                             if (i < classes.length() - 1) classIds.append(",");
                         }
-                        if (classIds.length() > 0) fetchStudentsForAnalytics(classIds.toString());
+                        if (classIds.length() > 0) fetchStudentsForAnalytics(classIds.toString(), accessToken);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void fetchStudentsForAnalytics(String classIds) {
-        String accessToken = prefs.getString("access_token", "");
-        String url = SUPABASE_URL + "/rest/v1/student?class_id=in.(" + classIds + ")&select=id";
-        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
-
-        client.newCall(request).enqueue(new Callback() {
+    private void fetchStudentsForAnalytics(String classIds, String token) {
+        repository.fetchStudents(classIds, token, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        JSONArray students = new JSONArray(body.string());
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray students = new JSONArray(resp.body().string());
                         StringBuilder studentIds = new StringBuilder();
                         for (int i = 0; i < students.length(); i++) {
                             studentIds.append(students.getJSONObject(i).optString("id"));
                             if (i < students.length() - 1) studentIds.append(",");
                         }
-                        if (studentIds.length() > 0) fetchHealthRecords(studentIds.toString(), classIds);
+                        if (studentIds.length() > 0) fetchHealthRecords(studentIds.toString(), token);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void fetchHealthRecords(String studentIds, String classIds) {
+    private void fetchHealthRecords(String studentIds, String token) {
         String startDate = calculateStartDateString();
-        String accessToken = prefs.getString("access_token", "");
-        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=in.(" + studentIds + ")&created_at=gte." + startDate + "&select=type,result,created_at";
-
-        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchHealthRecords(studentIds, startDate, token, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        sharedHealthRecords = new JSONArray(body.string());
-                        fetchAttendanceRecords(studentIds);
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        sharedHealthRecords = new JSONArray(resp.body().string());
+                        fetchAttendanceRecords(studentIds, token);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void fetchAttendanceRecords(String studentIds) {
+    private void fetchAttendanceRecords(String studentIds, String token) {
         String startDate = calculateStartDateString();
-        String accessToken = prefs.getString("access_token", "");
-        String url = SUPABASE_URL + "/rest/v1/attendance?student_id=in.(" + studentIds + ")&date=gte." + startDate + "&select=status,date";
-
-        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchAttendanceRecords(studentIds, startDate, token, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try (ResponseBody body = response.body()) {
-                    if (response.isSuccessful() && body != null) {
-                        JSONArray attendanceRecords = new JSONArray(body.string());
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray attendanceRecords = new JSONArray(resp.body().string());
                         processAllAnalyticsData(sharedHealthRecords, attendanceRecords);
                     }
                 } catch (Exception e) { e.printStackTrace(); }
@@ -327,12 +277,10 @@ public class TeacherAnalyticsActivity extends BaseActivity {
 
     private void processAllAnalyticsData(JSONArray healthRecords, JSONArray attendanceRecords) throws Exception {
         int fluCount = 0, hfmdCount = 0, liceCount = 0;
-
         HashMap<String, Integer> healthTrendMap = new HashMap<>();
         HashMap<String, Integer> attendanceTotalMap = new HashMap<>();
         HashMap<String, Integer> attendancePresentMap = new HashMap<>();
 
-        // 1. Process Health Aggregates
         for (int i = 0; i < healthRecords.length(); i++) {
             JSONObject record = healthRecords.getJSONObject(i);
             String type = record.optString("type", "");
@@ -345,13 +293,12 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                 else if (type.equals("SCALP")) liceCount++;
 
                 if (!createdAt.isEmpty()) {
-                    String dateKey = createdAt.substring(0, 10); // "yyyy-MM-dd"
+                    String dateKey = createdAt.substring(0, 10);
                     healthTrendMap.put(dateKey, healthTrendMap.getOrDefault(dateKey, 0) + 1);
                 }
             }
         }
 
-        // 2. Process Attendance Trends
         for (int i = 0; i < attendanceRecords.length(); i++) {
             JSONObject record = attendanceRecords.getJSONObject(i);
             String status = record.optString("status", "");
@@ -368,7 +315,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
         int finalFlu = fluCount, finalHfmd = hfmdCount, finalLice = liceCount;
 
         runOnUiThread(() -> {
-            // Update Pie Chart
             ArrayList<PieEntry> pieEntries = new ArrayList<>();
             if (finalFlu > 0) pieEntries.add(new PieEntry(finalFlu, "Flu"));
             if (finalHfmd > 0) pieEntries.add(new PieEntry(finalHfmd, "HFMD"));
@@ -388,7 +334,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                 pieChartIllness.invalidate();
             }
 
-            // Outbreak Banner Logic
             if (finalHfmd >= 3) {
                 cvOutbreakWarning.setVisibility(View.VISIBLE);
                 tvOutbreakDetails.setText(finalHfmd + " cases of HFMD flagged. Immediate containment needed.");
@@ -399,7 +344,6 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                 cvOutbreakWarning.setVisibility(View.GONE);
             }
 
-            // 3. Coordinate Structural Time Intervals (Bars and Lines)
             ArrayList<BarEntry> barEntries = new ArrayList<>();
             ArrayList<Entry> lineEntries = new ArrayList<>();
             ArrayList<String> axisLabels = new ArrayList<>();
@@ -414,14 +358,12 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                 for (int i = 0; i < 7; i++) {
                     String dateStr = queryFormat.format(cal.getTime());
                     axisLabels.add(labelFormat.format(cal.getTime()));
-
                     barEntries.add(new BarEntry((float) i, (float) healthTrendMap.getOrDefault(dateStr, 0)));
 
                     int total = attendanceTotalMap.getOrDefault(dateStr, 0);
                     int present = attendancePresentMap.getOrDefault(dateStr, 0);
                     float rate = (total == 0) ? 100f : ((float) present / total) * 100f;
                     lineEntries.add(new Entry((float) i, rate));
-
                     cal.add(Calendar.DAY_OF_YEAR, 1);
                 }
             } else if (currentTimeframe.equals("MONTH")) {
@@ -429,7 +371,7 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                 monthCal.set(Calendar.DAY_OF_MONTH, 1);
                 int maxDays = monthCal.getActualMaximum(Calendar.DAY_OF_MONTH);
 
-                for (int w = 0; w < 5; w++) { // Expanded to 5 weeks to accurately map full months
+                for (int w = 0; w < 5; w++) {
                     int weekHealthFlags = 0, weekTotalAtt = 0, weekPresentAtt = 0;
                     for (int d = 0; d < 7; d++) {
                         int currentDayOfMonth = w * 7 + d + 1;
@@ -472,11 +414,10 @@ public class TeacherAnalyticsActivity extends BaseActivity {
                 }
             }
 
-            // --- FIX GRID AND AXIS ALIGNMENT OVERLAYS FOR THE PRESENTATION ---
             XAxis barX = barChartTrend.getXAxis();
             barX.setValueFormatter(new IndexAxisValueFormatter(axisLabels));
             barX.setLabelCount(axisLabels.size());
-            barX.setCenterAxisLabels(false); // Keeps labels centered perfectly underneath the actual bar blocks
+            barX.setCenterAxisLabels(false);
             barX.setGranularity(1f);
 
             BarDataSet barDataSet = new BarDataSet(barEntries, "Logged Incidents");
@@ -503,9 +444,7 @@ public class TeacherAnalyticsActivity extends BaseActivity {
     }
 
     private void signOutUser() {
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.clear();
-        editor.apply();
+        prefs.edit().clear().apply();
         Intent intent = new Intent(this, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);

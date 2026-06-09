@@ -15,11 +15,10 @@ import java.util.List;
 
 public class NotificationAdapter extends RecyclerView.Adapter<NotificationAdapter.ViewHolder> {
 
-    private List<NotificationModel> list;
-    private Context context;
-    private OnNotificationClickListener listener;
+    private final List<NotificationModel> list;
+    private final Context context;
+    private final OnNotificationClickListener listener;
 
-    // Interface to handle cloud updates from Activity
     public interface OnNotificationClickListener {
         void onNotificationClick(NotificationModel item);
     }
@@ -45,17 +44,14 @@ public class NotificationAdapter extends RecyclerView.Adapter<NotificationAdapte
         holder.tvMessage.setText(item.getMessage());
         holder.tvTime.setText(getRelativeTime(item.getTimestamp()));
 
-        // --- UNREAD DOT LOGIC ---
         holder.viewUnreadDot.setVisibility(item.isRead() ? View.GONE : View.VISIBLE);
 
-        // --- RESET DEFAULTS ---
         holder.cardRoot.setCardBackgroundColor(Color.WHITE);
         holder.tvTitle.setTextColor(Color.parseColor("#1E293B"));
         holder.btnAction.setVisibility(View.GONE);
 
         String type = item.getType();
 
-        // --- COLOR LOGIC ---
         if ("OUTBREAK".equals(type)) {
             holder.cardRoot.setCardBackgroundColor(Color.parseColor("#FFF1F1"));
             holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#EF4444"));
@@ -66,29 +62,25 @@ public class NotificationAdapter extends RecyclerView.Adapter<NotificationAdapte
             holder.btnAction.setText("VIEW STUDENT HEALTH →");
         } else if ("SYSTEM".equals(type)) {
             if (item.getTitle().contains("Pending")) {
-                holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#F59E0B")); // Friday Orange
+                holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#F59E0B"));
             } else {
-                holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#94A3B8")); // Monday Grey
+                holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#94A3B8"));
             }
         } else if ("NEW_CLASS".equals(type)) {
-            holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#10B981")); // Green
+            holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#10B981"));
             holder.btnAction.setVisibility(View.VISIBLE);
             holder.btnAction.setText("VIEW CLASS →");
-        }
-        else {
-            // Fallback default catch-all to prevent any bleeding issues entirely
-            holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#94A3B8")); // Neutral Grey
+        } else {
+            holder.viewPriorityIndicator.setBackgroundColor(Color.parseColor("#94A3B8"));
         }
 
-        // --- CLICK LOGIC ---
         holder.itemView.setOnClickListener(v -> {
             if (listener != null) {
                 listener.onNotificationClick(item);
                 item.setRead(true);
-                notifyItemChanged(position); // Hide the red dot immediately
+                notifyItemChanged(holder.getAdapterPosition());
             }
 
-            // Navigation
             if ("INDIVIDUAL".equals(type) && item.getStudentId() != null) {
                 Intent intent = new Intent(context, HealthCheckActivity.class);
                 intent.putExtra("STUDENT_ID", item.getStudentId());
@@ -99,8 +91,7 @@ public class NotificationAdapter extends RecyclerView.Adapter<NotificationAdapte
 
     private String getRelativeTime(java.util.Date date) {
         if (date == null) return "";
-        long time = date.getTime();
-        return DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString();
+        return DateUtils.getRelativeTimeSpanString(date.getTime(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString();
     }
 
     @Override
@@ -119,7 +110,7 @@ public class NotificationAdapter extends RecyclerView.Adapter<NotificationAdapte
             tvTime = itemView.findViewById(R.id.tvNotifTime);
             viewPriorityIndicator = itemView.findViewById(R.id.viewPriorityIndicator);
             btnAction = itemView.findViewById(R.id.btnAction);
-            viewUnreadDot = itemView.findViewById(R.id.viewUnreadDot); // New ID
+            viewUnreadDot = itemView.findViewById(R.id.viewUnreadDot);
         }
     }
 }

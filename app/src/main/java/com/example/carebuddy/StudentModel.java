@@ -1,9 +1,9 @@
 package com.example.carebuddy;
 
 public class StudentModel {
-    private String id;
-    private String fullName;
-    private String imageUrl;
+    private final String id;
+    private final String fullName;
+    private final String imageUrl;
     private boolean isPresentToday = false;
     private boolean hasScalp = false;
     private boolean hasSkin = false;
@@ -18,6 +18,7 @@ public class StudentModel {
     public String getId() { return id; }
     public String getFullName() { return fullName; }
     public String getImageUrl() { return imageUrl; }
+
     public boolean isPresentToday() { return isPresentToday; }
     public void setPresentToday(boolean presentToday) { isPresentToday = presentToday; }
 

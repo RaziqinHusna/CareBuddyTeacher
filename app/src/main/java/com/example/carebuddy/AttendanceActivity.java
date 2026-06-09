@@ -2,7 +2,6 @@ package com.example.carebuddy;
 
 import android.app.Dialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -14,24 +13,21 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
-import androidx.appcompat.app.AppCompatActivity;
+import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import okhttp3.MediaType;
 import okhttp3.RequestBody;
 import org.json.JSONArray;
 import org.json.JSONObject;
-
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import okhttp3.Call;
 import okhttp3.Callback;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
 import okhttp3.Response;
 
 public class AttendanceActivity extends BaseActivity {
@@ -45,13 +41,7 @@ public class AttendanceActivity extends BaseActivity {
 
     private AttendanceAdapter adapter;
     private List<AttendanceStudentModel> studentList;
-
     private String classId, className;
-    private OkHttpClient client;
-    private SharedPreferences prefs;
-
-    private static final String SUPABASE_URL = "***REMOVED***";
-    private static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,10 +58,8 @@ public class AttendanceActivity extends BaseActivity {
 
         if (className != null) tvAttClassName.setText(className);
 
-        // Back button
         ivAttBack.setOnClickListener(v -> checkUnsavedChangesAndExit());
 
-        // back button/swipe safeguard to prevent data loss
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -84,9 +72,6 @@ public class AttendanceActivity extends BaseActivity {
         adapter = new AttendanceAdapter(this, studentList);
         rvAttendanceList.setAdapter(adapter);
 
-        client = new OkHttpClient();
-        prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
-
         fetchStudentsForAttendance();
 
         btnSubmitAttendance.setOnClickListener(v -> submitAttendanceData());
@@ -94,26 +79,20 @@ public class AttendanceActivity extends BaseActivity {
 
     public void openFilePickerForStudent(int position) {
         this.targetStudentPositionMapping = position;
-
         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-        intent.setType("*/*"); // Accepts image documents (png/jpg) as well as pdf configurations
+        intent.setType("*/*");
         String[] mimeTypes = {"image/*", "application/pdf"};
         intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes);
-
         startActivityForResult(Intent.createChooser(intent, "Select Medical Certificate"), FILE_PICKER_REQUEST_CODE);
     }
 
-    // Add this platform callback structure to capture output streams smoothly
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == FILE_PICKER_REQUEST_CODE && resultCode == RESULT_OK && data != null) {
             Uri selectedFileUri = data.getData();
             if (selectedFileUri != null && targetStudentPositionMapping != -1) {
-                // Push selection references down into data structures natively
                 studentList.get(targetStudentPositionMapping).setMcFileUri(selectedFileUri);
-
-                // Notify adapter to map selection label strings neatly
                 if (adapter != null) {
                     adapter.notifyItemChanged(targetStudentPositionMapping);
                 }
@@ -122,7 +101,6 @@ public class AttendanceActivity extends BaseActivity {
         }
     }
 
-    // verification check before leaving the activity
     private void checkUnsavedChangesAndExit() {
         boolean hasChanges = false;
         if (adapter != null && adapter.getStudentList() != null) {
@@ -133,7 +111,6 @@ public class AttendanceActivity extends BaseActivity {
                 }
             }
         }
-
         if (hasChanges) showUnsavedWarningDialog();
         else finish();
     }
@@ -142,90 +119,79 @@ public class AttendanceActivity extends BaseActivity {
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(R.layout.dialog_unsaved_warning);
-        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         dialog.findViewById(R.id.btnCancelExit).setOnClickListener(v -> dialog.dismiss());
         dialog.findViewById(R.id.btnConfirmExit).setOnClickListener(v -> {
             dialog.dismiss();
             finish();
         });
-
         dialog.show();
     }
 
-    // pulls the student roster for the class
     private void fetchStudentsForAttendance() {
         if (classId == null) return;
         String accessToken = prefs.getString("access_token", "");
 
-        String url = SUPABASE_URL + "/rest/v1/student?class_id=eq." + classId + "&select=*";
-        Request request = new Request.Builder().url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken).build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchDetailedStudentsByClass(classId, accessToken, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
+                Log.e("CAREBUDDY_ATT", "Failed to fetch student list", e);
+            }
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try {
-                        JSONArray jsonArray = new JSONArray(response.body().string());
-                        studentList.clear();
-                        for (int i = 0; i < jsonArray.length(); i++) {
-                            JSONObject obj = jsonArray.getJSONObject(i);
-                            studentList.add(new AttendanceStudentModel(obj.optString("id"), obj.optString("full_name", "Unknown"), obj.optString("image_url", "")));
-                        }
-                        fetchExistingAttendance();
-                    } catch (Exception e) { e.printStackTrace(); }
-                }
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    JSONArray jsonArray = new JSONArray(resp.body().string());
+                    studentList.clear();
+                    for (int i = 0; i < jsonArray.length(); i++) {
+                        JSONObject obj = jsonArray.getJSONObject(i);
+                        studentList.add(new AttendanceStudentModel(
+                                obj.optString("id"),
+                                obj.optString("full_name", "Unknown"),
+                                obj.optString("image_url", "")
+                        ));
+                    }
+                    fetchExistingAttendance(accessToken);
+                } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    // pre-populates the list if attendance was already recorded today
-    private void fetchExistingAttendance() {
+    private void fetchExistingAttendance(String token) {
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-        String accessToken = prefs.getString("access_token", "");
-        String url = SUPABASE_URL + "/rest/v1/attendance?class_id=eq." + classId + "&date=eq." + todayDate + "&select=*";
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchAttendanceByClassAndDateAll(classId, todayDate, token, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 runOnUiThread(() -> adapter.notifyDataSetChanged());
             }
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try {
-                        JSONArray jsonArray = new JSONArray(response.body().string());
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (resp.isSuccessful() && resp.body() != null) {
+                        JSONArray jsonArray = new JSONArray(resp.body().string());
                         for (int i = 0; i < jsonArray.length(); i++) {
                             JSONObject record = jsonArray.getJSONObject(i);
+                            String sId = record.optString("student_id");
                             for (AttendanceStudentModel student : studentList) {
-                                if (student.getId().equals(record.optString("student_id"))) {
+                                if (student.getId().equals(sId)) {
                                     student.setStatus(record.optString("status", "None"));
                                     student.setRemarks(record.optString("remarks", ""));
                                     break;
                                 }
                             }
                         }
-                    } catch (Exception e) { e.printStackTrace(); }
-                }
+                    }
+                } catch (Exception e) { e.printStackTrace(); }
                 runOnUiThread(() -> adapter.notifyDataSetChanged());
             }
         });
     }
 
-    // Delete-then-Insert pattern
     private void submitAttendanceData() {
         List<AttendanceStudentModel> finalData = adapter.getStudentList();
         for (AttendanceStudentModel student : finalData) {
@@ -235,42 +201,13 @@ public class AttendanceActivity extends BaseActivity {
             }
         }
 
-        runOnUiThread(() -> {
-            btnSubmitAttendance.setEnabled(false);
-            btnSubmitAttendance.setText("Saving...");
-        });
+        btnSubmitAttendance.setEnabled(false);
+        btnSubmitAttendance.setText("Saving...");
 
         String accessToken = prefs.getString("access_token", "");
         String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
-        // Delete existing records for today
-        String deleteUrl = SUPABASE_URL + "/rest/v1/attendance?class_id=eq."
-                + classId + "&date=eq." + todayDate;
-        Request deleteRequest = new Request.Builder()
-                .url(deleteUrl)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .delete()
-                .build();
-
-        client.newCall(deleteRequest).enqueue(new Callback() {
-            @Override
-            public void onFailure(Call call, IOException e) {
-                runOnUiThread(() -> resetButton());
-            }
-
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                // Batch insert new clean records
-                insertUpdatedAttendance(finalData, accessToken);
-            }
-        });
-    }
-
-    private void insertUpdatedAttendance(List<AttendanceStudentModel> finalData, String accessToken) {
         JSONArray payloadArray = new JSONArray();
-        String todayDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-
         try {
             for (AttendanceStudentModel student : finalData) {
                 JSONObject record = new JSONObject();
@@ -281,34 +218,32 @@ public class AttendanceActivity extends BaseActivity {
                 record.put("date", todayDate);
                 payloadArray.put(record);
             }
-        } catch (Exception e) { return; }
+        } catch (Exception e) {
+            resetButton();
+            return;
+        }
 
+        // Optimized: Uses single network invocation executing database Upserts atomically
         RequestBody body = RequestBody.create(payloadArray.toString(), MediaType.parse("application/json; charset=utf-8"));
-        Request request = new Request.Builder()
-                .url(SUPABASE_URL + "/rest/v1/attendance")
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .addHeader("Content-Type", "application/json")
-                .post(body)
-                .build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.upsertAttendanceRecords(body, accessToken, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 runOnUiThread(() -> resetButton());
             }
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                runOnUiThread(() -> {
-                    if (response.isSuccessful()) {
-                        Toast.makeText(AttendanceActivity.this, "Attendance Saved! ✅", Toast.LENGTH_LONG).show();
-                        finish();
-                    } else {
-                        resetButton();
-                        Toast.makeText(AttendanceActivity.this, "Database Error.", Toast.LENGTH_SHORT).show();
-                    }
-                });
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    runOnUiThread(() -> {
+                        if (resp.isSuccessful()) {
+                            Toast.makeText(AttendanceActivity.this, "Attendance Saved! ✅", Toast.LENGTH_LONG).show();
+                            finish();
+                        } else {
+                            resetButton();
+                            Toast.makeText(AttendanceActivity.this, "Database Error.", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
             }
         });
     }

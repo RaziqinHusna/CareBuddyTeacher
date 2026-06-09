@@ -1,12 +1,10 @@
 package com.example.carebuddy;
 
 public class ClassModel {
-    private String id;
-    private String name;
-    private String description;
-    private String imageUrl;
-
-    // fields calculated by DashboardActivity during runtime
+    private final String id;
+    private final String name;
+    private final String description;
+    private final String imageUrl;
     private int studentCount;
     private int progressPercentage;
     private int pendingStudents;
@@ -21,7 +19,6 @@ public class ClassModel {
         this.pendingStudents = pendingStudents;
     }
 
-    // getters and setters
     public String getId() { return id; }
     public String getName() { return name; }
     public String getDescription() { return description; }

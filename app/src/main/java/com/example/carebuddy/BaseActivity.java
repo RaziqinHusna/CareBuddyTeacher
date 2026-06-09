@@ -43,6 +43,9 @@ public class BaseActivity extends AppCompatActivity {
     protected SharedPreferences prefs;
     protected OkHttpClient client;
 
+    // --- FIXED: Added repository back so AttendanceActivity and child activities can find the symbol ---
+    protected CareBuddyRepository repository;
+
     protected static final String SUPABASE_URL = "***REMOVED***";
     protected static final String SUPABASE_ANON_KEY = "***REMOVED***";
 
@@ -51,6 +54,9 @@ public class BaseActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
         client = new OkHttpClient();
+
+        // --- FIXED: Initialize the repository instance ---
+        repository = new CareBuddyRepository();
 
         inactivityHandler = new Handler(Looper.getMainLooper());
         inactivityRunnable = this::showTimeoutDialog;
@@ -125,7 +131,7 @@ public class BaseActivity extends AppCompatActivity {
         });
     }
 
-    private void syncNotificationDot(String tId, String token) {
+    protected void syncNotificationDot(String tId, String token) {
         String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + tId + "&is_read=eq.false&select=count";
         Request request = new Request.Builder()
                 .url(url)
@@ -149,8 +155,6 @@ public class BaseActivity extends AppCompatActivity {
             @Override public void onFailure(Call call, IOException e) {}
         });
     }
-
-// Inside BaseActivity.java
 
     private void scanHealthRecords(String classIds, HashMap<String, String> classNames, String token) {
         Calendar cal = Calendar.getInstance();
@@ -189,7 +193,6 @@ public class BaseActivity extends AppCompatActivity {
                                 diseaseCounts.put(friendlyName, diseaseCounts.getOrDefault(friendlyName, 0) + 1);
 
                                 // 2. CRITICAL: Automatically push Individual alerts to Cloud
-                                // This ensures the red dot appears WITHOUT opening the notif page.
                                 checkAndPushBackgroundNotif("High Risk: " + friendlyName,
                                         studentName + " needs attention.", "URGENT", token);
                             }
@@ -200,9 +203,18 @@ public class BaseActivity extends AppCompatActivity {
                             HashMap<String, Integer> counts = tracker.get(classId);
                             for (String disease : counts.keySet()) {
                                 if (counts.get(disease) >= 3) {
-                                    showGlobalOutbreakDialog(disease, classNames.get(classId));
-                                    checkAndPushBackgroundNotif("OUTBREAK: " + disease,
-                                            "3+ cases detected in " + classNames.get(classId), "OUTBREAK", token);
+                                    String targetClassName = classNames.get(classId);
+
+                                    // 1. Pop up your layout dialog modal instantly
+                                    showGlobalOutbreakDialog(disease, targetClassName);
+
+                                    // 2. FIXED STRINGS: Removed the '+' symbol to prevent URL encoding corruption
+                                    checkAndPushBackgroundNotif(
+                                            "OUTBREAK: " + disease,
+                                            "3 or more cases detected in " + targetClassName,
+                                            "OUTBREAK",
+                                            token
+                                    );
                                 }
                             }
                         }
@@ -213,34 +225,50 @@ public class BaseActivity extends AppCompatActivity {
         });
     }
 
-    // Global push logic that prevents duplicates
     private void checkAndPushBackgroundNotif(String title, String message, String type, String token) {
         String teacherId = prefs.getString("teacher_id", "");
 
-        // Check if this EXACT title/message was ever sent (read or unread)
-        String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + teacherId +
-                "&title=eq." + title + "&message=eq." + message + "&select=id";
+        try {
+            // --- FIXED: Natively URL encode spaces, colons, and punctuation to protect the network query path ---
+            String encodedTitle = java.net.URLEncoder.encode(title, "UTF-8");
+            String encodedMessage = java.net.URLEncoder.encode(message, "UTF-8");
 
-        Request req = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).build();
+            String url = SUPABASE_URL + "/rest/v1/notifications?teacher_id=eq." + teacherId +
+                    "&title=eq." + encodedTitle + "&message=eq." + encodedMessage + "&select=id";
 
-        client.newCall(req).enqueue(new Callback() {
-            @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                try {
-                    if (response.isSuccessful() && response.body() != null) {
-                        JSONArray existing = new JSONArray(response.body().string());
-                        if (existing.length() == 0) {
-                            // It's genuinely new. Push to cloud.
-                            pushNotificationToSupabase(title, message, type, teacherId, token);
+            Request req = new Request.Builder()
+                    .url(url)
+                    .addHeader("apikey", SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + token) // Ensures authorization reads cleanly
+                    .build();
+
+            client.newCall(req).enqueue(new Callback() {
+                @Override
+                public void onResponse(Call call, Response response) throws IOException {
+                    try (Response resp = response) { // Safely handles response stream closure
+                        if (resp.isSuccessful() && resp.body() != null) {
+                            JSONArray existing = new JSONArray(resp.body().string());
+                            if (existing.length() == 0) {
+                                // Genuinely new item. Safely insert row.
+                                pushNotificationToSupabase(title, message, type, teacherId, token);
+                            } else {
+                                Log.d("CAREBUDDY_BASE", "Duplicate detected in history, skipping write: " + title);
+                            }
                         }
-                    }
-                } catch (Exception e) { e.printStackTrace(); }
-            }
-            @Override public void onFailure(Call call, IOException e) {}
-        });
+                    } catch (Exception e) { e.printStackTrace(); }
+                }
+                @Override public void onFailure(Call call, IOException e) {
+                    Log.e("CAREBUDDY_BASE", "Check network invocation failed", e);
+                }
+            });
+
+        } catch (java.io.UnsupportedEncodingException e) {
+            Log.e("CAREBUDDY_BASE", "Encoding failed routing parameter check", e);
+        }
     }
 
-    private void pushNotificationToSupabase(String title, String message, String type, String tId, String token) {
+
+    protected void pushNotificationToSupabase(String title, String message, String type, String tId, String token) {
         try {
             JSONObject payload = new JSONObject();
             payload.put("teacher_id", tId);
@@ -250,7 +278,6 @@ public class BaseActivity extends AppCompatActivity {
             payload.put("priority", "URGENT");
             payload.put("is_read", false);
 
-            // Dynamically fetch and append kindergarten_id for multi-role admin queries
             String savedKindergartenId = prefs.getString("kindergarten_id", null);
             if (savedKindergartenId != null && !savedKindergartenId.trim().isEmpty()) {
                 payload.put("kindergarten_id", savedKindergartenId);
@@ -262,7 +289,6 @@ public class BaseActivity extends AppCompatActivity {
                     .post(body)
                     .addHeader("apikey", SUPABASE_ANON_KEY)
                     .addHeader("Authorization", "Bearer " + token)
-                    // Bypasses the HTTP 409 unique constraint issue by merging identical rows
                     .addHeader("Prefer", "resolution=merge-duplicates")
                     .build();
 
@@ -273,7 +299,7 @@ public class BaseActivity extends AppCompatActivity {
                         Log.d("CAREBUDDY_BASE", "Notification synced successfully (or duplicate merged)");
                         runOnUiThread(() -> updateDotVisibility(true));
                     } else {
-                        Log.e("CAREBUDDY_BASE", "Push failed code: " + response.code() + " body: " + response.body().string());
+                        Log.e("CAREBUDDY_BASE", "Push failed code: " + response.code());
                     }
                 }
                 @Override public void onFailure(Call call, IOException e) {
@@ -283,43 +309,14 @@ public class BaseActivity extends AppCompatActivity {
         } catch (Exception e) { e.printStackTrace(); }
     }
 
-    private void pushToSupabase(String title, String message, String type, String tId, String token) {
-        try {
-            JSONObject payload = new JSONObject();
-            payload.put("teacher_id", tId);
-            payload.put("title", title);
-            payload.put("message", message);
-            payload.put("type", type);
-            payload.put("priority", "URGENT");
-
-            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json"));
-            Request req = new Request.Builder()
-                    .url(SUPABASE_URL + "/rest/v1/notifications")
-                    .post(body)
-                    .addHeader("apikey", SUPABASE_ANON_KEY)
-                    .addHeader("Authorization", "Bearer " + token)
-                    .build();
-
-            client.newCall(req).enqueue(new Callback() {
-                @Override
-                public void onResponse(Call call, Response response) {
-                    if (response.isSuccessful()) {
-                        runOnUiThread(() -> updateDotVisibility(true));
-                    }
-                }
-                @Override public void onFailure(Call call, IOException e) {}
-            });
-        } catch (Exception e) { e.printStackTrace(); }
-    }
-
-    private void updateDotVisibility(boolean show) {
+    protected void updateDotVisibility(boolean show) {
         View dot = findViewById(R.id.vNotificationDot);
         if (dot != null) {
             dot.setVisibility(show ? View.VISIBLE : View.GONE);
         }
     }
 
-    private void showGlobalOutbreakDialog(String disease, String className) {
+    protected void showGlobalOutbreakDialog(String disease, String className) {
         runOnUiThread(() -> {
             Calendar cal = Calendar.getInstance();
             cal.setFirstDayOfWeek(Calendar.SUNDAY);

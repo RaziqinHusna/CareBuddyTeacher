@@ -3,16 +3,16 @@ package com.example.carebuddy;
 import java.util.Date;
 
 public class NotificationModel {
-    private String id;       // Supabase UUID
-    private String title;
-    private String message;
-    private String priority;
-    private String type;
-    private Date timestamp;
-    private String studentId;
-    private String className;
-    private String dbType;
-    private boolean isRead;  // Track read status
+    private final String id;
+    private final String title;
+    private final String message;
+    private final String priority;
+    private final String type;
+    private final Date timestamp;
+    private final String studentId;
+    private final String className;
+    private final String dbType;
+    private boolean isRead;
 
     public NotificationModel(String id, String title, String message, String priority, String type, Date timestamp, String studentId, String className, String dbType, boolean isRead) {
         this.id = id;
@@ -27,7 +27,6 @@ public class NotificationModel {
         this.isRead = isRead;
     }
 
-    // Getters and Setters
     public String getId() { return id; }
     public String getTitle() { return title; }
     public String getMessage() { return message; }

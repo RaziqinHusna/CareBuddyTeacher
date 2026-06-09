@@ -16,8 +16,8 @@ import java.util.List;
 
 public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentViewHolder> {
 
-    private Context context;
-    private List<StudentModel> studentList;
+    private final Context context;
+    private final List<StudentModel> studentList;
 
     public StudentAdapter(Context context, List<StudentModel> studentList) {
         this.context = context;
@@ -37,11 +37,9 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
 
         holder.tvStudentName.setText(student.getFullName());
 
-        // DYNAMIC STATUS UI UPDATES
         int colorGreen = Color.parseColor("#2E7D32");
         int colorRed = Color.parseColor("#C62828");
 
-        // Attendance
         if (student.isPresentToday()) {
             holder.tvStatusAttendance.setText("✅ Today's Attendance");
             holder.tvStatusAttendance.setTextColor(colorGreen);
@@ -50,7 +48,6 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
             holder.tvStatusAttendance.setTextColor(colorRed);
         }
 
-        // Visual Check (Requires Scalp and Skin)
         boolean hasVisual = student.hasScalp() && student.hasSkin();
         if (hasVisual) {
             holder.tvStatusVisual.setText("✅ Visual Symptom Check");
@@ -60,7 +57,6 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
             holder.tvStatusVisual.setTextColor(colorRed);
         }
 
-        // Non-Visual Check (Requires Flu)
         if (student.hasFlu()) {
             holder.tvStatusNonVisual.setText("✅ Non-Visual Symptom Check");
             holder.tvStatusNonVisual.setTextColor(colorGreen);
@@ -69,8 +65,7 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
             holder.tvStatusNonVisual.setTextColor(colorRed);
         }
 
-        LinearLayout btnHealthCheck = holder.itemView.findViewById(R.id.btnHealthCheck);
-        btnHealthCheck.setOnClickListener(v -> {
+        holder.btnHealthCheck.setOnClickListener(v -> {
             Intent intent = new Intent(context, HealthCheckActivity.class);
             intent.putExtra("STUDENT_ID", student.getId());
             context.startActivity(intent);
@@ -96,19 +91,19 @@ public class StudentAdapter extends RecyclerView.Adapter<StudentAdapter.StudentV
     public static class StudentViewHolder extends RecyclerView.ViewHolder {
         TextView tvStudentName;
         ImageView ivStudentPhoto;
-
         TextView tvStatusAttendance;
         TextView tvStatusVisual;
         TextView tvStatusNonVisual;
+        LinearLayout btnHealthCheck;
 
         public StudentViewHolder(@NonNull View itemView) {
             super(itemView);
             tvStudentName = itemView.findViewById(R.id.tvStudentName);
             ivStudentPhoto = itemView.findViewById(R.id.ivStudentPhoto);
-
             tvStatusAttendance = itemView.findViewById(R.id.tvStatusAttendance);
             tvStatusVisual = itemView.findViewById(R.id.tvStatusVisual);
             tvStatusNonVisual = itemView.findViewById(R.id.tvStatusNonVisual);
+            btnHealthCheck = itemView.findViewById(R.id.btnHealthCheck);
         }
     }
 }

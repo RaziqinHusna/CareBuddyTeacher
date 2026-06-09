@@ -7,63 +7,52 @@ import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.View;
 import android.view.Window;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.LinearLayout;
+import androidx.annotation.NonNull;
 import androidx.core.view.GravityCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import android.widget.LinearLayout;
 import com.bumptech.glide.Glide;
 import com.google.android.material.navigation.NavigationView;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
-
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-
+import java.util.Locale;
 import okhttp3.Call;
 import okhttp3.Callback;
-import okhttp3.OkHttpClient;
 import okhttp3.Request;
+import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
-
-import java.util.Calendar;
-import java.text.SimpleDateFormat;
-import java.util.Locale;
-import android.view.View;
 
 public class DashboardActivity extends BaseActivity {
 
     private DrawerLayout drawerLayout;
     private NavigationView navigationView;
-    private ImageView ivMenuToggle;
-    private TextView tvWelcomeName;
-    private TextView btnSignOut;
-    private ImageView ivTeacherProfile;
-    private ImageView ivNotification;
-
+    private ImageView ivMenuToggle, ivTeacherProfile, ivNotification;
+    private TextView tvWelcomeName, btnSignOut;
     private RecyclerView rvClasses;
     private ClassAdapter classAdapter;
     private List<ClassModel> classList;
 
-    private SharedPreferences prefs;
-    private OkHttpClient client;
-
-    private static final String SUPABASE_URL = "***REMOVED***";
-    private static final String SUPABASE_ANON_KEY = "***REMOVED***";
-
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle Bundle) {
+        super.onCreate(Bundle);
         setContentView(R.layout.activity_dashboard);
 
         drawerLayout = findViewById(R.id.drawerLayout);
@@ -74,15 +63,8 @@ public class DashboardActivity extends BaseActivity {
         ivTeacherProfile = findViewById(R.id.ivTeacherProfile);
         ivNotification = findViewById(R.id.ivNotification);
 
-        ivNotification.setOnClickListener(v -> {
-            Intent intent = new Intent(DashboardActivity.this, NotificationActivity.class);
-            startActivity(intent);
-        });
+        ivNotification.setOnClickListener(v -> startActivity(new Intent(DashboardActivity.this, NotificationActivity.class)));
 
-        client = new OkHttpClient();
-        prefs = getSharedPreferences("CareBuddyPrefs", MODE_PRIVATE);
-
-        // UI header setup
         String teacherName = prefs.getString("teacher_name", "Teacher");
         tvWelcomeName.setText("Welcome, Teacher " + teacherName + "!");
 
@@ -94,7 +76,6 @@ public class DashboardActivity extends BaseActivity {
         setupWeekRange();
         setupRequirementsToggle();
 
-        // dynamic class list setup based on assigned teacher ID
         rvClasses = findViewById(R.id.rvClasses);
         rvClasses.setLayoutManager(new LinearLayoutManager(this));
         classList = new ArrayList<>();
@@ -107,13 +88,11 @@ public class DashboardActivity extends BaseActivity {
         setupNavigationDrawer();
     }
 
-    // calculates current week range for the dashboard display
     private void setupWeekRange() {
         TextView tvWeekRange = findViewById(R.id.tvWeekRange);
         Calendar calendar = Calendar.getInstance();
         calendar.setFirstDayOfWeek(Calendar.SUNDAY);
-        int currentDay = calendar.get(Calendar.DAY_OF_WEEK);
-        calendar.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - currentDay);
+        calendar.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - calendar.get(Calendar.DAY_OF_WEEK));
 
         SimpleDateFormat monthDayFormat = new SimpleDateFormat("MMMM d", Locale.getDefault());
         String startOfWeek = monthDayFormat.format(calendar.getTime());
@@ -125,20 +104,6 @@ public class DashboardActivity extends BaseActivity {
         tvWeekRange.setText("Week of\n" + startOfWeek + " - " + endOfWeek);
     }
 
-    private void showUrgentAlert(String title, String message) {
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("UNDERSTOOD", (dialog, which) -> dialog.dismiss())
-                .setIcon(R.drawable.logo) // Stay on brand!
-                .show();
-    }
-
-    private String getTodayDateString() {
-        return new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
-    }
-
-    // expandable requirements guide
     private void setupRequirementsToggle() {
         TextView tvViewRequirementsToggle = findViewById(R.id.tvViewRequirementsToggle);
         LinearLayout layoutRequirementsDropdown = findViewById(R.id.layoutRequirementsDropdown);
@@ -170,12 +135,10 @@ public class DashboardActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        // background protection to re-verify session on resume
-        fetchClasses();
+        fetchClassesData();
     }
 
-    // fetching classes assigned to teacher
-    private void fetchClasses() {
+    private void fetchClassesData() {
         String teacherId = prefs.getString("teacher_id", "");
         String accessToken = prefs.getString("access_token", "");
 
@@ -184,306 +147,222 @@ public class DashboardActivity extends BaseActivity {
             return;
         }
 
-        String url = SUPABASE_URL + "/rest/v1/class?assigned_teacher=eq." + teacherId + "&select=*";
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchClasses(teacherId, accessToken, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {
                 Log.e("CAREBUDDY_DASH", "Failed to fetch classes", e);
             }
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try {
-                        String responseData = response.body().string();
-                        JSONArray jsonArray = new JSONArray(responseData);
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    String responseData = resp.body().string();
+                    JSONArray jsonArray = new JSONArray(responseData);
 
-                        // --- NEW ASSIGNMENT NOTIFICATION LOGIC ---
-                        int savedClassCount = prefs.getInt("class_count", 0);
-                        int currentClassCount = jsonArray.length();
+                    int savedClassCount = prefs.getInt("class_count", 0);
+                    int currentClassCount = jsonArray.length();
 
-                        if (currentClassCount > savedClassCount && savedClassCount != 0) {
-                            // This indicates a new class was added by the admin since the last check
-                            runOnUiThread(() -> {
-                                Toast.makeText(DashboardActivity.this,
-                                        "New Class Assigned! Check your notifications.",
-                                        Toast.LENGTH_LONG).show();
-
-                                // If you have a red dot for notifications, show it here
-                                if (findViewById(R.id.vNotificationDot) != null) {
-                                    findViewById(R.id.vNotificationDot).setVisibility(View.VISIBLE);
-                                }
-                            });
-                        }
-
-                        // Update the saved count for the next check
-                        prefs.edit().putInt("class_count", currentClassCount).apply();
-                        // ------------------------------------------
-
-                        classList.clear();
-                        StringBuilder classIdsBuilder = new StringBuilder();
-
-                        for (int i = 0; i < currentClassCount; i++) {
-                            JSONObject classObj = jsonArray.getJSONObject(i);
-                            String id = classObj.optString("id");
-
-                            classList.add(new ClassModel(
-                                    id,
-                                    classObj.optString("name", "Unnamed Class"),
-                                    classObj.optString("description", "Tap to view students"),
-                                    classObj.optString("image_url", ""),
-                                    0, 0, 0
-                            ));
-
-                            classIdsBuilder.append(id);
-                            if (i < currentClassCount - 1) classIdsBuilder.append(",");
-                        }
-
-                        if (classList.size() > 0) {
-                            fetchStudentsForDashboard(classIdsBuilder.toString());
-                        } else {
-                            // Handle empty class state if necessary
-                            runOnUiThread(() -> classAdapter.notifyDataSetChanged());
-                        }
-
-                    } catch (Exception e) {
-                        e.printStackTrace();
+                    if (currentClassCount > savedClassCount && savedClassCount != 0) {
+                        runOnUiThread(() -> {
+                            Toast.makeText(DashboardActivity.this, "New Class Assigned!", Toast.LENGTH_LONG).show();
+                            updateDotVisibility(true);
+                        });
                     }
-                } else if (response.code() == 401 || response.code() == 403) {
-                    runOnUiThread(() -> showTimeoutDialog());
-                }
+                    prefs.edit().putInt("class_count", currentClassCount).apply();
+
+                    classList.clear();
+                    StringBuilder classIdsBuilder = new StringBuilder();
+
+                    for (int i = 0; i < currentClassCount; i++) {
+                        JSONObject classObj = jsonArray.getJSONObject(i);
+                        String id = classObj.optString("id");
+                        classList.add(new ClassModel(
+                                id,
+                                classObj.optString("name", "Unnamed Class"),
+                                classObj.optString("description", "Tap to view students"),
+                                classObj.optString("image_url", ""),
+                                0, 0, 0
+                        ));
+                        classIdsBuilder.append(id);
+                        if (i < currentClassCount - 1) classIdsBuilder.append(",");
+                    }
+
+                    if (classList.size() > 0) {
+                        fetchStudentsForDashboard(classIdsBuilder.toString(), accessToken);
+                    } else {
+                        runOnUiThread(() -> classAdapter.notifyDataSetChanged());
+                    }
+                } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void showCustomSystemDialog(String diseaseOrCount) {
-        runOnUiThread(() -> {
-            String todayKey = "reminded_friday_" + getTodayDateString();
-            if (prefs.getBoolean(todayKey, false)) return;
-
-            Dialog dialog = new Dialog(this);
-            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            dialog.setContentView(R.layout.dialog_friday_reminder);
-
-            TextView tvPendingCount = dialog.findViewById(R.id.tvPendingCount);
-            Button btnGoToChecklist = dialog.findViewById(R.id.btnGoToChecklist);
-            TextView tvDismissFriday = dialog.findViewById(R.id.tvDismissFriday);
-
-            if (tvPendingCount != null) tvPendingCount.setText(diseaseOrCount + " Checks Pending");
-            if (btnGoToChecklist != null) btnGoToChecklist.setOnClickListener(v -> dialog.dismiss());
-            if (tvDismissFriday != null) tvDismissFriday.setOnClickListener(v -> dialog.dismiss());
-
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            dialog.setCancelable(false);
-            dialog.show();
-        });
-    }
-
-    // fetch students for class
-    private void fetchStudentsForDashboard(String classIds) {
-        String accessToken = prefs.getString("access_token", "");
-        String url = SUPABASE_URL + "/rest/v1/student?class_id=in.(" + classIds + ")&select=id,class_id";
-        Request request = new Request.Builder().url(url).addHeader("apikey", SUPABASE_ANON_KEY).addHeader("Authorization", "Bearer " + accessToken).build();
-
-        client.newCall(request).enqueue(new Callback() {
+    private void fetchStudentsForDashboard(String classIds, String token) {
+        repository.fetchStudents(classIds, token, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try {
-                        JSONArray jsonArray = new JSONArray(response.body().string());
-                        java.util.HashMap<String, List<String>> classToStudentsMap = new java.util.HashMap<>();
-                        StringBuilder studentIdsBuilder = new StringBuilder();
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    JSONArray jsonArray = new JSONArray(resp.body().string());
+                    HashMap<String, List<String>> classToStudentsMap = new HashMap<>();
+                    StringBuilder studentIdsBuilder = new StringBuilder();
 
-                        for (int i = 0; i < jsonArray.length(); i++) {
-                            JSONObject studentObj = jsonArray.getJSONObject(i);
-                            String studentId = studentObj.optString("id");
-                            String classId = studentObj.optString("class_id");
-                            classToStudentsMap.putIfAbsent(classId, new ArrayList<>());
-                            classToStudentsMap.get(classId).add(studentId);
-                            studentIdsBuilder.append(studentId);
-                            if (i < jsonArray.length() - 1) studentIdsBuilder.append(",");
-                        }
-                        if (studentIdsBuilder.length() > 0) fetchHealthRecordsForDashboard(studentIdsBuilder.toString(), classToStudentsMap);
-                    } catch (Exception e) { e.printStackTrace(); }
-                }
+                    for (int i = 0; i < jsonArray.length(); i++) {
+                        JSONObject studentObj = jsonArray.getJSONObject(i);
+                        String studentId = studentObj.optString("id");
+                        String classId = studentObj.optString("class_id");
+
+                        classToStudentsMap.putIfAbsent(classId, new ArrayList<>());
+                        classToStudentsMap.get(classId).add(studentId);
+                        studentIdsBuilder.append(studentId);
+                        if (i < jsonArray.length() - 1) studentIdsBuilder.append(",");
+                    }
+
+                    if (studentIdsBuilder.length() > 0) {
+                        fetchHealthRecordsForDashboard(studentIdsBuilder.toString(), classToStudentsMap, token);
+                    }
+                } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    // health check overview: calculation (1 student = 3 tasks)
-    private void fetchHealthRecordsForDashboard(String studentIds, java.util.HashMap<String, List<String>> classToStudentsMap) {
+    private void fetchHealthRecordsForDashboard(String studentIds, HashMap<String, List<String>> classToStudentsMap, String token) {
         Calendar cal = Calendar.getInstance();
         cal.setFirstDayOfWeek(Calendar.SUNDAY);
         cal.add(Calendar.DAY_OF_YEAR, Calendar.SUNDAY - cal.get(Calendar.DAY_OF_WEEK));
         String startOfWeekDate = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(cal.getTime());
 
-        String accessToken = prefs.getString("access_token", "");
-        String url = SUPABASE_URL + "/rest/v1/health_records?student_id=in.(" + studentIds + ")&created_at=gte." + startOfWeekDate + "&select=student_id,type,result";
-
-        Request request = new Request.Builder()
-                .url(url)
-                .addHeader("apikey", SUPABASE_ANON_KEY)
-                .addHeader("Authorization", "Bearer " + accessToken)
-                .build();
-
-        client.newCall(request).enqueue(new Callback() {
+        repository.fetchHealthRecords(studentIds, startOfWeekDate, token, new Callback() {
             @Override
-            public void onFailure(Call call, IOException e) {}
+            public void onFailure(@NonNull Call call, @NonNull IOException e) {}
 
             @Override
-            public void onResponse(Call call, Response response) throws IOException {
-                if (response.isSuccessful()) {
-                    try (ResponseBody responseBody = response.body()) {
-                        JSONArray jsonArray = new JSONArray(responseBody.string());
-                        java.util.HashMap<String, java.util.HashSet<String>> studentToChecksMap = new java.util.HashMap<>();
+            public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
+                try (Response resp = response) {
+                    if (!resp.isSuccessful() || resp.body() == null) return;
+                    JSONArray jsonArray = new JSONArray(resp.body().string());
+                    HashMap<String, HashSet<String>> studentToChecksMap = new HashMap<>();
 
-                        for (int i = 0; i < jsonArray.length(); i++) {
-                            JSONObject record = jsonArray.getJSONObject(i);
-                            String sId = record.optString("student_id");
-                            String type = record.optString("type");
-                            studentToChecksMap.putIfAbsent(sId, new java.util.HashSet<>());
-                            studentToChecksMap.get(sId).add(type);
-                        }
+                    for (int i = 0; i < jsonArray.length(); i++) {
+                        JSONObject record = jsonArray.getJSONObject(i);
+                        String sId = record.optString("student_id");
+                        String type = record.optString("type");
+                        studentToChecksMap.putIfAbsent(sId, new HashSet<>());
+                        studentToChecksMap.get(sId).add(type);
+                    }
 
-                        int totalPossibleChecksOverall = 0; //Node 1
-                        int totalCompletedChecksOverall = 0;
-                        int fullyCompletedClasses = 0;
+                    int totalPossibleChecksOverall = 0;
+                    int totalCompletedChecksOverall = 0;
+                    int fullyCompletedClasses = 0;
 
-                        for (ClassModel classModel : classList) {
-                            List<String> studentsInThisClass = classToStudentsMap.get(classModel.getId());
-                            if (studentsInThisClass != null && !studentsInThisClass.isEmpty()) {
-                                int totalStudentsInClass = studentsInThisClass.size();
-                                int possibleChecksForClass = totalStudentsInClass * 3;
-                                int completedChecksForClass = 0;
-                                int fullyCheckedStudents = 0;
+                    for (ClassModel classModel : classList) {
+                        List<String> studentsInThisClass = classToStudentsMap.get(classModel.getId());
+                        if (studentsInThisClass != null && !studentsInThisClass.isEmpty()) {
+                            int totalStudentsInClass = studentsInThisClass.size();
+                            int possibleChecksForClass = totalStudentsInClass * 3;
+                            int completedChecksForClass = 0;
+                            int fullyCheckedStudents = 0;
 
-                                for (String sId : studentsInThisClass) {
-                                    java.util.HashSet<String> checksDone = studentToChecksMap.get(sId);
-                                    if (checksDone != null) {
-                                        completedChecksForClass += checksDone.size();
-                                        if (checksDone.size() == 3) fullyCheckedStudents++;
-                                    }
+                            for (String sId : studentsInThisClass) {
+                                HashSet<String> checksDone = studentToChecksMap.get(sId);
+                                if (checksDone != null) {
+                                    completedChecksForClass += checksDone.size();
+                                    if (checksDone.size() == 3) fullyCheckedStudents++;
                                 }
-
-                                classModel.setProgressPercentage((int) (((float) completedChecksForClass / possibleChecksForClass) * 100));
-                                classModel.setPendingStudents(totalStudentsInClass - fullyCheckedStudents);
-
-                                totalPossibleChecksOverall += possibleChecksForClass;
-                                totalCompletedChecksOverall += completedChecksForClass;
-                                if (totalStudentsInClass - fullyCheckedStudents == 0) fullyCompletedClasses++;
                             }
+
+                            classModel.setProgressPercentage((int) (((float) completedChecksForClass / possibleChecksForClass) * 100));
+                            classModel.setPendingStudents(totalStudentsInClass - fullyCheckedStudents);
+
+                            totalPossibleChecksOverall += possibleChecksForClass;
+                            totalCompletedChecksOverall += completedChecksForClass;
+                            if (totalStudentsInClass - fullyCheckedStudents == 0) fullyCompletedClasses++;
                         }
+                    }
 
-                        // Node 2: totalPossibleChecksOverall == 0
-                        // Node 3: ? 0
-                        int finalOverallProgress = (totalPossibleChecksOverall == 0) ? 0 :
-                                (int) (((float) totalCompletedChecksOverall / totalPossibleChecksOverall) * 100); //Node 4
+                    int finalOverallProgress = (totalPossibleChecksOverall == 0) ? 0 :
+                            (int) (((float) totalCompletedChecksOverall / totalPossibleChecksOverall) * 100);
 
-                        int finalCompletedClasses = fullyCompletedClasses;
-                        int finalPending = totalPossibleChecksOverall - totalCompletedChecksOverall;
+                    int finalCompletedClasses = fullyCompletedClasses;
+                    int finalPending = totalPossibleChecksOverall - totalCompletedChecksOverall;
 
-                        runOnUiThread(() -> { // Node 5
-                            classAdapter.notifyDataSetChanged();
-                            checkFridayReminder(finalPending);
-                            ((ProgressBar) findViewById(R.id.pbOverallProgress)).setProgress(finalOverallProgress);
-
-                            ((TextView) findViewById(R.id.tvOverallPercentage)).setText(finalOverallProgress + "%");
-                            ((TextView) findViewById(R.id.tvClassesCompleted)).setText(finalCompletedClasses + "/" + classList.size() + " Class Completed");
-                        });
-
-                    } catch (Exception e) { e.printStackTrace(); }
-                }
+                    runOnUiThread(() -> {
+                        classAdapter.notifyDataSetChanged();
+                        checkFridayReminder(finalPending, token);
+                        ((ProgressBar) findViewById(R.id.pbOverallProgress)).setProgress(finalOverallProgress);
+                        ((TextView) findViewById(R.id.tvOverallPercentage)).setText(finalOverallProgress + "%");
+                        ((TextView) findViewById(R.id.tvClassesCompleted)).setText(finalCompletedClasses + "/" + classList.size() + " Class Completed");
+                    });
+                } catch (Exception e) { e.printStackTrace(); }
             }
         });
     }
 
-    private void checkFridayReminder(int totalPending) {
+    private void checkFridayReminder(int totalPending, String token) {
         Calendar calendar = Calendar.getInstance();
-        int dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK);
-        String todayStr = getTodayDateString();
-        String alertKey = "friday_notif_sent_" + todayStr;
-        boolean alreadySent = prefs.getBoolean(alertKey, false);
+        if (calendar.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY && totalPending > 0) {
+            String todayStr = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+            String alertKey = "friday_notif_sent_" + todayStr;
 
-        // Triggers explicitly on Friday if any child health checks are missing for the week
-        if (dayOfWeek == Calendar.FRIDAY && totalPending > 0 && !alreadySent) {
-            // 1. Fire the custom visual pop-up modal on login/screen layout initialization
-            showCustomSystemDialog(String.valueOf(totalPending));
-
-            // 2. Build explicit content string configurations to match your app standard
-            String title = "Pending Weekly Health Checks";
-            String message = "You have " + totalPending + " student health checks remaining for this week. Please finish them before the weekend.";
-
-            // 3. Write record row directly to Supabase to update notification counts and the main Bell dot
-            pushFridayAlertToCloud(title, message);
-
-            // Prevent multiple network execution requests or spam loops within the current tracking session day
-            prefs.edit().putBoolean(alertKey, true).apply();
+            if (!prefs.getBoolean(alertKey, false)) {
+                showCustomSystemDialog(String.valueOf(totalPending));
+                pushFridayAlertToCloud("Pending Weekly Health Checks",
+                        "You have " + totalPending + " student health checks remaining for this week.", token);
+                prefs.edit().putBoolean(alertKey, true).apply();
+            }
         }
     }
 
-    private void pushFridayAlertToCloud(String title, String message) {
-        String teacherId = prefs.getString("teacher_id", "");
-        String accessToken = prefs.getString("access_token", "");
-        String savedKindergartenId = prefs.getString("kindergarten_id", "");
+    private void showCustomSystemDialog(String count) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(R.layout.dialog_friday_reminder);
+        TextView tvPendingCount = dialog.findViewById(R.id.tvPendingCount);
+        if (tvPendingCount != null) tvPendingCount.setText(count + " Checks Pending");
+        dialog.findViewById(R.id.btnGoToChecklist).setOnClickListener(v -> dialog.dismiss());
+        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        dialog.setCancelable(false);
+        dialog.show();
+    }
 
+    private void pushFridayAlertToCloud(String title, String message, String token) {
         try {
             JSONObject payload = new JSONObject();
-            payload.put("teacher_id", teacherId);
+            payload.put("teacher_id", prefs.getString("teacher_id", ""));
             payload.put("title", title);
             payload.put("message", message);
             payload.put("type", "SYSTEM");
             payload.put("priority", "NORMAL");
             payload.put("is_read", false);
+            payload.put("kindergarten_id", prefs.getString("kindergarten_id", ""));
 
-            if (savedKindergartenId != null && !savedKindergartenId.trim().isEmpty()) {
-                payload.put("kindergarten_id", savedKindergartenId);
-            }
-
-            okhttp3.RequestBody body = okhttp3.RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
+            RequestBody body = RequestBody.create(payload.toString(), okhttp3.MediaType.parse("application/json; charset=utf-8"));
             Request request = new Request.Builder()
-                    .url(SUPABASE_URL + "/rest/v1/notifications")
+                    .url(SupabaseService.SUPABASE_URL + "/rest/v1/notifications")
                     .post(body)
-                    .addHeader("apikey", SUPABASE_ANON_KEY)
-                    .addHeader("Authorization", "Bearer " + accessToken)
-                    .addHeader("Prefer", "resolution=merge-duplicates") // Merge-duplicates constraint bypass protection
+                    .addHeader("apikey", SupabaseService.SUPABASE_ANON_KEY)
+                    .addHeader("Authorization", "Bearer " + token)
+                    .addHeader("Prefer", "resolution=merge-duplicates")
                     .build();
 
             client.newCall(request).enqueue(new Callback() {
                 @Override
-                public void onResponse(Call call, Response response) throws IOException {
+                public void onResponse(@NonNull Call call, @NonNull Response response) {
                     if (response.isSuccessful()) {
-                        Log.d("CAREBUDDY_FRIDAY", "Friday checklist notification synced to database successfully.");
-                        // Force update local layout view layer notification elements immediately
-                        runOnUiThread(() -> {
-                            if (findViewById(R.id.vNotificationDot) != null) {
-                                findViewById(R.id.vNotificationDot).setVisibility(View.VISIBLE);
-                            }
-                        });
-                    } else {
-                        Log.e("CAREBUDDY_FRIDAY", "Failed syncing Friday checklist notification: " + response.code());
+                        runOnUiThread(() -> updateDotVisibility(true));
                     }
                 }
-                @Override public void onFailure(Call call, IOException e) {
-                    Log.e("CAREBUDDY_FRIDAY", "Network connectivity exception routing reminder alerts", e);
-                }
+                @Override public void onFailure(@NonNull Call call, @NonNull IOException e) {}
             });
         } catch (Exception e) { e.printStackTrace(); }
     }
 
-
     private void signOutUser() {
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.clear();
-        editor.apply();
+        prefs.edit().clear().apply();
         Intent intent = new Intent(DashboardActivity.this, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
