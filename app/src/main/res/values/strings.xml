@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">CareBuddy Teacher</string>
+    <string name="CareBuddy">CareBuddy Teacher</string>
     <string name="supabase_anon_key">***REMOVED***</string>
 </resources>
