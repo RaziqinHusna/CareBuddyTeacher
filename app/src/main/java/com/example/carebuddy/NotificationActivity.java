@@ -98,7 +98,8 @@ public class NotificationActivity extends BaseActivity {
 
 
 
-    private static final String SUPABASE_URL = "***REMOVED***";
+    protected static final String SUPABASE_URL = BuildConfig.SUPABASE_URL;
+    protected static final String SUPABASE_ANON_KEY = BuildConfig.SUPABASE_ANON_KEY;
 
 
 

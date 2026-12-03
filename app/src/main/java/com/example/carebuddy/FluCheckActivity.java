@@ -38,8 +38,9 @@ public class FluCheckActivity extends BaseActivity {
     private OkHttpClient client;
     private SharedPreferences prefs;
 
-    private static final String SUPABASE_URL = "***REMOVED***";
-    private static final String SUPABASE_ANON_KEY = "***REMOVED***";
+    protected static final String SUPABASE_URL = BuildConfig.SUPABASE_URL;
+    protected static final String SUPABASE_ANON_KEY = BuildConfig.SUPABASE_ANON_KEY;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -264,7 +265,7 @@ public class FluCheckActivity extends BaseActivity {
                         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(whatsappUrl));
                         intent.setPackage("com.whatsapp");
                         startActivity(intent);
-                        Toast.makeText(FluCheckActivity.this, "Success: Alert message sent via WhatsApp!", Toast.LENGTH_LONG).show();
+                        Toast.makeText(FluCheckActivity.this, "Redirection to WhatsApp.", Toast.LENGTH_LONG).show();
                     } catch (Exception e) {
                         Toast.makeText(FluCheckActivity.this, "WhatsApp not installed.", Toast.LENGTH_SHORT).show();
                     }

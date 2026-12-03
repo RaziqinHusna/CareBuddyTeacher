@@ -1,10 +1,24 @@
+import java.util.Properties
 plugins {
     id 'com.android.application'
+}
+
+def secretsPropertiesFile = rootProject.file("secrets.properties")
+def secretsProperties = new Properties()
+
+if (secretsPropertiesFile.exists()) {
+    secretsProperties.load(new FileInputStream(secretsPropertiesFile))
+} else {
+    throw new GradleException("secrets.properties file not found!")
 }
 
 android {
     namespace 'com.example.carebuddy'
     compileSdk 34
+
+    buildFeatures {
+        buildConfig true
+    }
 
     defaultConfig {
         applicationId "com.example.carebuddy"
@@ -14,6 +28,9 @@ android {
         versionName "1.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField "String", "SUPABASE_URL", "\"${secretsProperties.getProperty('SUPABASE_URL')}\""
+        buildConfigField "String", "SUPABASE_ANON_KEY", "\"${secretsProperties.getProperty('SUPABASE_ANON_KEY')}\""
     }
 
     buildTypes {

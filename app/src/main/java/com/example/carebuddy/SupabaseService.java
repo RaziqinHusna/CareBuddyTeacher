@@ -4,8 +4,8 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 
 public class SupabaseService {
-    public static final String SUPABASE_URL = "***REMOVED***";
-    public static final String SUPABASE_ANON_KEY = "***REMOVED***";
+    protected static final String SUPABASE_URL = BuildConfig.SUPABASE_URL;
+    protected static final String SUPABASE_ANON_KEY = BuildConfig.SUPABASE_ANON_KEY;
 
     public static Request buildGetRequest(String endpoint, String token) {
         return new Request.Builder()

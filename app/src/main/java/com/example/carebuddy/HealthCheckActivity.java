@@ -97,8 +97,8 @@ public class HealthCheckActivity extends BaseActivity {
     private ImageView ivCopyP1Phone, ivCopyP1Email, ivCopyP2Phone, ivCopyP2Email;
     private android.widget.LinearLayout layoutParent2;
 
-    private static final String SUPABASE_URL = "***REMOVED***";
-    private static final String SUPABASE_ANON_KEY = "***REMOVED***";
+    protected static final String SUPABASE_URL = BuildConfig.SUPABASE_URL;
+    protected static final String SUPABASE_ANON_KEY = BuildConfig.SUPABASE_ANON_KEY;
 
     // camera result launcher
     private final ActivityResultLauncher<Intent> takeSkinPictureLauncher = registerForActivityResult(

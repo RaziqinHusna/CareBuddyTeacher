@@ -37,17 +37,18 @@ import okhttp3.ResponseBody;
 
 public class BaseActivity extends AppCompatActivity {
 
+    protected static HashMap<String, Boolean> acknowledgedOutbreaks = new HashMap<>();
     protected Handler inactivityHandler;
     protected Runnable inactivityRunnable;
     protected static final long INACTIVITY_TIMEOUT = 3600000; // 1 Hour
     protected SharedPreferences prefs;
     protected OkHttpClient client;
 
-    // --- FIXED: Added repository back so AttendanceActivity and child activities can find the symbol ---
     protected CareBuddyRepository repository;
 
-    protected static final String SUPABASE_URL = "***REMOVED***";
-    protected static final String SUPABASE_ANON_KEY = "***REMOVED***";
+    protected static final String SUPABASE_URL = BuildConfig.SUPABASE_URL;
+    protected static final String SUPABASE_ANON_KEY = BuildConfig.SUPABASE_ANON_KEY;
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -245,8 +246,8 @@ public class BaseActivity extends AppCompatActivity {
                                 diseaseCounts.put(friendlyName, diseaseCounts.getOrDefault(friendlyName, 0) + 1);
 
                                 // 2. CRITICAL: Automatically push Individual alerts to Cloud
-                                //checkAndPushBackgroundNotif("High Risk: " + friendlyName,
-                                //        studentName + " needs attention.", "URGENT", token);
+                                checkAndPushBackgroundNotif("High Risk: " + friendlyName,
+                                        studentName + " needs attention.", "INDIVIDUAL", token);
                             }
                         }
 
@@ -334,12 +335,16 @@ public class BaseActivity extends AppCompatActivity {
 
     protected void showGlobalOutbreakDialog(String disease, String className) {
         runOnUiThread(() -> {
+            String sessionKey = className + "_" + disease;
+
             Calendar cal = Calendar.getInstance();
             cal.setFirstDayOfWeek(Calendar.SUNDAY);
-            String weeklyKey = "ack_outbreak_" + className.replace(" ", "_") + "_" + disease + "_" +
-                    cal.get(Calendar.YEAR) + "_W" + cal.get(Calendar.WEEK_OF_YEAR);
+            String dailyKey = "ack_outbreak_" + className.replace(" ", "_") + "_" + disease + "_" +
+                    new SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(new Date());
 
-            if (prefs.getBoolean(weeklyKey, false)) return;
+            if (acknowledgedOutbreaks.containsKey(sessionKey)) return;
+
+            //if (prefs.getBoolean(weeklyKey, false)) return;
 
             Dialog dialog = new Dialog(this);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -349,7 +354,9 @@ public class BaseActivity extends AppCompatActivity {
             if (tvTitle != null) tvTitle.setText("Class: " + className + " (" + disease + ")");
 
             dialog.findViewById(R.id.btnConfirmAlert).setOnClickListener(v -> {
-                prefs.edit().putBoolean(weeklyKey, true).apply();
+                // Save that we have acknowledged it for today
+                prefs.edit().putBoolean(dailyKey, true).apply();
+                acknowledgedOutbreaks.put(sessionKey, true);
                 dialog.dismiss();
             });
 
